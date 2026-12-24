@@ -7,8 +7,8 @@ android {
         applicationId "com.fitdual.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode project.hasProperty('APP_VERSION_CODE') ? project.property('APP_VERSION_CODE').toInteger() : 10002
+        versionName project.hasProperty('APP_VERSION_NAME') ? project.property('APP_VERSION_NAME') : "1.0.2"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -16,8 +16,23 @@ android {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        release {
+            def ksFile = file("fitdual.p12")
+            if (ksFile.exists()) {
+                storeFile ksFile
+                storeType "PKCS12"
+                storePassword "fitdual1234"
+                keyAlias "fitdual"
+                keyPassword "fitdual1234"
+            }
+        }
+    }
     buildTypes {
         release {
+            if (file("fitdual.p12").exists()) {
+                signingConfig signingConfigs.release
+            }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

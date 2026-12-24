@@ -32,7 +32,7 @@ jobs:
       - name: Install dependencies
         run: npm ci || npm install
 
-      - name: Extract Version from Tag
+      - name: Extract Version & VersionCode from Tag
         id: version
         run: |
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
@@ -42,8 +42,11 @@ jobs:
             VER=$(node -p "require('./package.json').version")
             TAG="v${VER}"
           fi
+          IFS='.' read -r MAJOR MINOR PATCH <<< "${VER}"
+          CODE=$(( ${MAJOR:-1} * 10000 + ${MINOR:-0} * 100 + ${PATCH:-0} ))
           echo "tag=${TAG}" >> $GITHUB_OUTPUT
           echo "version=${VER}" >> $GITHUB_OUTPUT
+          echo "code=${CODE}" >> $GITHUB_OUTPUT
 
       - name: Sync APP_VERSION in source
         run: |
@@ -59,16 +62,39 @@ jobs:
           fi
           npx cap sync android
 
-      - name: Build Debug APK
+      - name: Decode Permanent Signing Keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/app/fitdual.p12
+            echo "HAS_KEYSTORE=true" >> $GITHUB_ENV
+          else
+            echo "HAS_KEYSTORE=false" >> $GITHUB_ENV
+          fi
+
+      - name: Build Signed APK
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug
+          if [ "$HAS_KEYSTORE" = "true" ]; then
+            ./gradlew assembleRelease \
+              -PAPP_VERSION_CODE=${{ steps.version.outputs.code }} \
+              -PAPP_VERSION_NAME=${{ steps.version.outputs.version }}
+          else
+            ./gradlew assembleDebug \
+              -PAPP_VERSION_CODE=${{ steps.version.outputs.code }} \
+              -PAPP_VERSION_NAME=${{ steps.version.outputs.version }}
+          fi
 
       - name: Rename APK Artifact
         run: |
           mkdir -p release-output
-          cp android/app/build/outputs/apk/debug/app-debug.apk "release-output/FitDual-${{ steps.version.outputs.tag }}.apk"
+          if [ "$HAS_KEYSTORE" = "true" ]; then
+            cp android/app/build/outputs/apk/release/app-release.apk "release-output/FitDual-${{ steps.version.outputs.tag }}.apk"
+          else
+            cp android/app/build/outputs/apk/debug/app-debug.apk "release-output/FitDual-${{ steps.version.outputs.tag }}.apk"
+          fi
 
       - name: Upload APK Workflow Artifact
         uses: actions/upload-artifact@v4
@@ -84,6 +110,6 @@ jobs:
           name: FitDual ${{ steps.version.outputs.tag }}
           body: |
             ## FitDual ${{ steps.version.outputs.tag }} 업데이트
+            - 고정 서명키(Release APK) 및 자동 `versionCode` 증가가 적용되어, 이번 버전 설치 이후부터는 기존 앱을 지우지 않고 **바로 덮어쓰기 업데이트**가 가능합니다.
             - 아래 `FitDual-${{ steps.version.outputs.tag }}.apk` 파일을 안드로이드 폰에서 다운로드해 설치하세요.
-            - 앱 내 **[설정 → 업데이트 확인]** 에서도 자동으로 새 버전을 감지하고 다운로드할 수 있습니다.
           files: release-output/FitDual-${{ steps.version.outputs.tag }}.apk
