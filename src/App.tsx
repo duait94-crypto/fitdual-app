@@ -15,8 +15,10 @@ import {
   AppState,
   CoreExerciseId,
   DailyLog,
+  FastingState,
   FavoriteMeal,
   FitnessMode,
+  HealthSyncData,
   MealEntry,
   ReleaseInfo,
   RoutineStage,
@@ -62,6 +64,7 @@ function loadState(): AppState {
 export const App: React.FC = () => {
   const [state, setState] = useState<AppState>(() => loadState());
   const [activeTab, setActiveTab] = useState<TabId>('home');
+  const [dietDate, setDietDate] = useState<string>(() => formatDateKey(new Date()));
   const [guideExerciseId, setGuideExerciseId] = useState<CoreExerciseId>('squat');
   const [showSettings, setShowSettings] = useState(false);
   const [updateRelease, setUpdateRelease] = useState<ReleaseInfo | null>(null);
@@ -100,6 +103,12 @@ export const App: React.FC = () => {
   const todayLog: DailyLog = useMemo(() => {
     return state.logs[todayKey] ?? createEmptyDailyLog(todayKey, state.profile.mode);
   }, [state.logs, todayKey, state.profile.mode]);
+
+  const dietDayLog: DailyLog = useMemo(() => {
+    return state.logs[dietDate] ?? createEmptyDailyLog(dietDate, state.profile.mode);
+  }, [state.logs, dietDate, state.profile.mode]);
+
+  const fastingState: FastingState = state.fasting ?? { active: false, targetHours: 16 };
 
   const mutateLog = (dateKey: string, updater: (log: DailyLog) => DailyLog) => {
     setState((prev) => {
@@ -204,8 +213,8 @@ export const App: React.FC = () => {
     });
   };
 
-  const handleAddMeal = (meal: Omit<MealEntry, 'id' | 'timestamp'>) => {
-    mutateLog(todayKey, (log) => ({
+  const handleAddMeal = (dateKey: string, meal: Omit<MealEntry, 'id' | 'timestamp'>) => {
+    mutateLog(dateKey, (log) => ({
       ...log,
       meals: [
         ...log.meals,
@@ -218,11 +227,23 @@ export const App: React.FC = () => {
     }));
   };
 
-  const handleDeleteMeal = (mealId: string) => {
-    mutateLog(todayKey, (log) => ({
+  const handleDeleteMeal = (dateKey: string, mealId: string) => {
+    mutateLog(dateKey, (log) => ({
       ...log,
       meals: log.meals.filter((m) => m.id !== mealId),
     }));
+  };
+
+  const handleUpdateHealth = (data: HealthSyncData) => {
+    mutateLog(todayKey, (log) => ({ ...log, health: data }));
+  };
+
+  const handleUpdateMoodMemo = (dateKey: string, mood?: 1 | 2 | 3 | 4 | 5, memo?: string) => {
+    mutateLog(dateKey, (log) => ({ ...log, mood, memo }));
+  };
+
+  const handleUpdateFasting = (fasting: FastingState) => {
+    setState((prev) => ({ ...prev, fasting }));
   };
 
   const handleAddFavorite = (fav: Omit<FavoriteMeal, 'id'>) => {
@@ -341,6 +362,7 @@ export const App: React.FC = () => {
             todayLog={todayLog}
             targets={targets}
             soundEnabled={state.settings.soundEnabled}
+            fasting={fastingState}
             onChangeStage={(stage: RoutineStage) =>
               setState((prev) => ({ ...prev, profile: { ...prev.profile, stage } }))
             }
@@ -359,6 +381,8 @@ export const App: React.FC = () => {
               setGuideExerciseId(exId);
               setActiveTab('guide');
             }}
+            onUpdateHealth={handleUpdateHealth}
+            onUpdateFasting={handleUpdateFasting}
           />
         )}
 
@@ -366,17 +390,27 @@ export const App: React.FC = () => {
           <CalendarTab
             profile={state.profile}
             logs={state.logs}
+            favorites={state.favorites}
             onAddWorkout={handleAddWorkout}
             onDeleteWorkout={handleDeleteWorkout}
+            onAddMeal={handleAddMeal}
+            onDeleteMeal={handleDeleteMeal}
             onUpdateWeight={handleUpdateWeight}
+            onUpdateMoodMemo={handleUpdateMoodMemo}
             onCompleteStageForDate={handleCompleteStageAll}
+            onOpenDietForDate={(dateKey) => {
+              setDietDate(dateKey);
+              setActiveTab('diet');
+            }}
           />
         )}
 
         {activeTab === 'diet' && (
           <DietTab
             profile={state.profile}
-            todayLog={todayLog}
+            selectedDate={dietDate}
+            onChangeDate={setDietDate}
+            dayLog={dietDayLog}
             targets={targets}
             favorites={state.favorites}
             geminiApiKey={state.settings.geminiApiKey}

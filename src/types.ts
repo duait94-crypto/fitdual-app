@@ -57,6 +57,15 @@ export interface MealEntry {
   timestamp: string;
 }
 
+export interface HealthSyncData {
+  steps: number;
+  activeCaloriesKcal: number;
+  totalCaloriesKcal: number;
+  exerciseMinutes: number;
+  syncedAt: string;
+  source: 'samsung_health' | 'manual';
+}
+
 export interface DailyLog {
   date: string; // YYYY-MM-DD
   weightKg?: number;
@@ -64,6 +73,9 @@ export interface DailyLog {
   supplements: SupplementItem[];
   workouts: WorkoutEntry[];
   meals: MealEntry[];
+  health?: HealthSyncData;
+  mood?: 1 | 2 | 3 | 4 | 5;
+  memo?: string;
 }
 
 export interface FavoriteMeal {
@@ -74,6 +86,12 @@ export interface FavoriteMeal {
   protein: number;
   fat: number;
   tag: 'bulk' | 'diet' | 'both';
+}
+
+export interface FastingState {
+  active: boolean;
+  startedAt?: string; // ISO
+  targetHours: 12 | 14 | 16 | 18;
 }
 
 export interface AppSettings {
@@ -89,6 +107,7 @@ export interface AppState {
   logs: Record<string, DailyLog>;
   favorites: FavoriteMeal[];
   settings: AppSettings;
+  fasting?: FastingState;
 }
 
 export interface NutritionTargets {

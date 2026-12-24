@@ -72,6 +72,14 @@ export const StatsTab: React.FC<Props> = ({ profile, logs, targets, onUpdateToda
   const weightPoints = seriesData.filter((d) => d.weight !== null);
   const fmPoints = seriesData.filter((d) => d.fmRatio !== null);
 
+  // BMI & Estimated Goal Achievement
+  const heightM = profile.heightCm / 100;
+  const bmi = Number((profile.currentWeightKg / (heightM * heightM)).toFixed(1));
+  const bmiLabel = bmi < 18.5 ? '저체중' : bmi < 23 ? '정상' : bmi < 25 ? '과체중' : '비만';
+  const remainingKg = Math.abs(profile.targetWeightKg - profile.currentWeightKg);
+  const weeklyKgPace = profile.mode === 'bulk' ? 0.32 : 0.36; // ~350-400kcal/day theoretical pace
+  const estWeeks = remainingKg > 0.1 ? Math.ceil(remainingKg / weeklyKgPace) : 0;
+
   return (
     <div className="p-4 space-y-4 pb-6">
       {/* KPI Cards */}
@@ -90,6 +98,27 @@ export const StatsTab: React.FC<Props> = ({ profile, logs, targets, onUpdateToda
           <TrendingUp className="w-4 h-4 mx-auto mb-1 text-sky-400" />
           <div className="text-[10px] text-zinc-400">목표 체중</div>
           <div className="text-base font-bold text-zinc-100 mt-0.5">{profile.targetWeightKg}kg</div>
+        </div>
+      </div>
+
+      {/* BMI & Goal ETA Card */}
+      <div className="grid grid-cols-2 gap-2.5">
+        <div className="rounded-2xl bg-zinc-900 border border-zinc-800 p-3">
+          <div className="text-[10px] text-zinc-400">현재 BMI 지수</div>
+          <div className="flex items-baseline gap-1.5 mt-1">
+            <span className="text-lg font-bold text-zinc-100">{bmi}</span>
+            <span className={`text-[11px] font-semibold ${theme.accentText}`}>{bmiLabel}</span>
+          </div>
+          <div className="text-[10px] text-zinc-500 mt-0.5">표준 범위 18.5 ~ 22.9</div>
+        </div>
+        <div className="rounded-2xl bg-zinc-900 border border-zinc-800 p-3">
+          <div className="text-[10px] text-zinc-400">목표 체중 예상 도달</div>
+          <div className="text-lg font-bold text-zinc-100 mt-1">
+            {estWeeks > 0 ? `약 ${estWeeks}주` : '목표 달성! 🎉'}
+          </div>
+          <div className="text-[10px] text-zinc-500 mt-0.5">
+            잔여 {remainingKg.toFixed(1)}kg ({profile.mode === 'bulk' ? '+350' : '-400'}kcal 기준)
+          </div>
         </div>
       </div>
 

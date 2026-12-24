@@ -13,24 +13,42 @@ import {
   Footprints,
   Plus,
   Minus,
+  HeartPulse,
+  RefreshCw,
+  Clock,
+  SlidersHorizontal,
 } from 'lucide-react';
-import { CardioExerciseId, CoreExerciseId, DailyLog, NutritionTargets, RoutineStage, UserProfile, WorkoutEntry } from '../types';
+import {
+  CardioExerciseId,
+  CoreExerciseId,
+  DailyLog,
+  FastingState,
+  HealthSyncData,
+  NutritionTargets,
+  RoutineStage,
+  UserProfile,
+  WorkoutEntry,
+} from '../types';
 import { CARDIO_EXERCISES, CORE_EXERCISES, STAGE_LABELS } from '../data/exercises';
 import { estimateWorkoutBurn, sumDailyMeals } from '../utils/calculations';
 import { getModeTheme } from '../utils/theme';
 import { playTimerCompleteSignal } from '../utils/helpers';
+import { openHealthConnectSettings, syncSamsungHealthToday } from '../utils/healthSync';
 
 interface Props {
   profile: UserProfile;
   todayLog: DailyLog;
   targets: NutritionTargets;
   soundEnabled: boolean;
+  fasting: FastingState;
   onChangeStage: (stage: RoutineStage) => void;
   onUpdateWater: (deltaMl: number) => void;
   onToggleSupplement: (suppId: string) => void;
   onAddWorkout: (entry: Omit<WorkoutEntry, 'id' | 'timestamp'>) => void;
   onCompleteStageAll: () => void;
   onOpenGuide: (exerciseId: CoreExerciseId) => void;
+  onUpdateHealth: (data: HealthSyncData) => void;
+  onUpdateFasting: (fasting: FastingState) => void;
 }
 
 export const HomeTab: React.FC<Props> = ({
@@ -38,12 +56,15 @@ export const HomeTab: React.FC<Props> = ({
   todayLog,
   targets,
   soundEnabled,
+  fasting,
   onChangeStage,
   onUpdateWater,
   onToggleSupplement,
   onAddWorkout,
   onCompleteStageAll,
   onOpenGuide,
+  onUpdateHealth,
+  onUpdateFasting,
 }) => {
   const theme = getModeTheme(profile.mode);
   const mealsSum = sumDailyMeals(todayLog);
@@ -61,7 +82,23 @@ export const HomeTab: React.FC<Props> = ({
   const [timerDoneBanner, setTimerDoneBanner] = useState(false);
   const intervalRef = useRef<number | null>(null);
 
-  // Quick cardio modal/inline state
+  // Samsung Health Sync state
+  const [syncingHealth, setSyncingHealth] = useState(false);
+  const [healthMsg, setHealthMsg] = useState('');
+  const [showManualHealth, setShowManualHealth] = useState(false);
+  const [manualSteps, setManualSteps] = useState(String(todayLog.health?.steps ?? 6500));
+  const [manualActiveKcal, setManualActiveKcal] = useState(String(todayLog.health?.activeCaloriesKcal ?? 280));
+  const [manualExMins, setManualExMins] = useState(String(todayLog.health?.exerciseMinutes ?? 35));
+
+  // Fasting ticker
+  const [nowTs, setNowTs] = useState(() => Date.now());
+  useEffect(() => {
+    if (!fasting.active) return;
+    const id = window.setInterval(() => setNowTs(Date.now()), 30000);
+    return () => window.clearInterval(id);
+  }, [fasting.active]);
+
+  // Quick cardio state
   const [selectedCardio, setSelectedCardio] = useState<CardioExerciseId>('walking');
   const [cardioMins, setCardioMins] = useState(30);
 
@@ -129,6 +166,39 @@ export const HomeTab: React.FC<Props> = ({
     });
   };
 
+  const handleSamsungSync = async () => {
+    setSyncingHealth(true);
+    setHealthMsg('');
+    const res = await syncSamsungHealthToday();
+    setSyncingHealth(false);
+    setHealthMsg(res.message);
+    if (res.ok && res.data) {
+      onUpdateHealth(res.data);
+    }
+  };
+
+  const handleManualHealthSave = () => {
+    const steps = Math.max(0, Number(manualSteps) || 0);
+    const active = Math.max(0, Number(manualActiveKcal) || 0);
+    const mins = Math.max(0, Number(manualExMins) || 0);
+    onUpdateHealth({
+      steps,
+      activeCaloriesKcal: active,
+      totalCaloriesKcal: targets.bmr + active,
+      exerciseMinutes: mins,
+      syncedAt: new Date().toISOString(),
+      source: 'manual',
+    });
+    setShowManualHealth(false);
+    setHealthMsg('활동 데이터를 저장했습니다.');
+  };
+
+  // Fasting elapsed calculation
+  const fastingElapsedMs = fasting.active && fasting.startedAt ? Math.max(0, nowTs - new Date(fasting.startedAt).getTime()) : 0;
+  const fastingElapsedHrs = Math.floor(fastingElapsedMs / 3600000);
+  const fastingElapsedMins = Math.floor((fastingElapsedMs % 3600000) / 60000);
+  const fastingPct = Math.min(100, Math.round((fastingElapsedMs / (fasting.targetHours * 3600000)) * 100));
+
   return (
     <div className="p-4 space-y-4 pb-6">
       {/* Mode Summary Card */}
@@ -143,12 +213,7 @@ export const HomeTab: React.FC<Props> = ({
           </span>
         </div>
 
-        {/* Dynamic Feedback Banner */}
-        <div
-          className={`text-sm font-semibold mb-3 ${
-            isOverCalories ? 'text-red-400' : theme.accentText
-          }`}
-        >
+        <div className={`text-sm font-semibold mb-3 ${isOverCalories ? 'text-red-400' : theme.accentText}`}>
           {profile.mode === 'bulk' ? (
             remainingKcal > 0 ? (
               <>오늘 목표 칼로리까지 {remainingKcal.toLocaleString()} kcal 더 채워야 해요!</>
@@ -165,7 +230,6 @@ export const HomeTab: React.FC<Props> = ({
           )}
         </div>
 
-        {/* Calorie Bar */}
         <div className="space-y-2.5">
           <div>
             <div className="flex justify-between text-xs mb-1">
@@ -184,7 +248,6 @@ export const HomeTab: React.FC<Props> = ({
             </div>
           </div>
 
-          {/* Protein & Carbs mini bars */}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <div className="flex justify-between text-[11px] mb-1">
@@ -194,10 +257,7 @@ export const HomeTab: React.FC<Props> = ({
                 </span>
               </div>
               <div className="h-1.5 rounded-full bg-zinc-800 overflow-hidden">
-                <div
-                  className="h-full rounded-full bg-emerald-400 transition-all"
-                  style={{ width: `${proteinPercent}%` }}
-                />
+                <div className="h-full rounded-full bg-emerald-400 transition-all" style={{ width: `${proteinPercent}%` }} />
               </div>
             </div>
             <div>
@@ -208,19 +268,116 @@ export const HomeTab: React.FC<Props> = ({
                 </span>
               </div>
               <div className="h-1.5 rounded-full bg-zinc-800 overflow-hidden">
-                <div
-                  className="h-full rounded-full bg-sky-400 transition-all"
-                  style={{ width: `${carbsPercent}%` }}
-                />
+                <div className="h-full rounded-full bg-sky-400 transition-all" style={{ width: `${carbsPercent}%` }} />
               </div>
             </div>
           </div>
         </div>
       </div>
 
+      {/* Samsung Health (Health Connect) Sync Card */}
+      <div className="rounded-2xl bg-zinc-900 border border-zinc-800 p-3.5 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 text-xs font-bold text-zinc-100">
+            <HeartPulse className="w-4 h-4 text-emerald-400" /> 삼성 헬스 · 오늘 활동량
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setShowManualHealth((v) => !v)}
+              className="px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-[10px] text-zinc-400"
+            >
+              직접입력
+            </button>
+            <button
+              type="button"
+              onClick={() => openHealthConnectSettings()}
+              className="p-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-400"
+              title="Health Connect 설정"
+            >
+              <SlidersHorizontal className="w-3 h-3" />
+            </button>
+            <button
+              type="button"
+              disabled={syncingHealth}
+              onClick={handleSamsungSync}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 ${theme.accentSoftBg} ${theme.accentText}`}
+            >
+              <RefreshCw className={`w-3 h-3 ${syncingHealth ? 'animate-spin' : ''}`} /> 동기화
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-4 gap-1.5 text-center">
+          <div className="rounded-xl bg-zinc-950 p-2">
+            <div className="text-[10px] text-zinc-400">걸음수</div>
+            <div className="text-xs font-bold text-zinc-100 mt-0.5">
+              {(todayLog.health?.steps ?? 0).toLocaleString()}
+            </div>
+          </div>
+          <div className="rounded-xl bg-zinc-950 p-2">
+            <div className="text-[10px] text-zinc-400">활동 소모</div>
+            <div className="text-xs font-bold text-orange-400 mt-0.5">
+              {todayLog.health?.activeCaloriesKcal ?? 0}kcal
+            </div>
+          </div>
+          <div className="rounded-xl bg-zinc-950 p-2">
+            <div className="text-[10px] text-zinc-400">총 소모</div>
+            <div className="text-xs font-bold text-sky-400 mt-0.5">
+              {todayLog.health?.totalCaloriesKcal ?? 0}kcal
+            </div>
+          </div>
+          <div className="rounded-xl bg-zinc-950 p-2">
+            <div className="text-[10px] text-zinc-400">운동시간</div>
+            <div className="text-xs font-bold text-emerald-400 mt-0.5">
+              {todayLog.health?.exerciseMinutes ?? 0}분
+            </div>
+          </div>
+        </div>
+
+        {healthMsg && <div className="text-[11px] text-zinc-400 px-1">{healthMsg}</div>}
+
+        {showManualHealth && (
+          <div className="rounded-xl bg-zinc-950 border border-zinc-800 p-2.5 space-y-2">
+            <div className="text-[10px] text-zinc-400">
+              삼성 헬스 앱 → 설정 → Health Connect를 켜두면 자동 연동됩니다. (수동 입력도 가능)
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              <input
+                type="number"
+                value={manualSteps}
+                onChange={(e) => setManualSteps(e.target.value)}
+                placeholder="걸음수"
+                className="rounded-lg bg-zinc-900 border border-zinc-800 px-2 py-1 text-xs"
+              />
+              <input
+                type="number"
+                value={manualActiveKcal}
+                onChange={(e) => setManualActiveKcal(e.target.value)}
+                placeholder="활동 kcal"
+                className="rounded-lg bg-zinc-900 border border-zinc-800 px-2 py-1 text-xs"
+              />
+              <input
+                type="number"
+                value={manualExMins}
+                onChange={(e) => setManualExMins(e.target.value)}
+                placeholder="운동(분)"
+                className="rounded-lg bg-zinc-900 border border-zinc-800 px-2 py-1 text-xs"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={handleManualHealthSave}
+              className="w-full py-1.5 rounded-lg bg-zinc-800 text-zinc-100 text-xs font-bold"
+            >
+              활동 데이터 적용
+            </button>
+          </div>
+        )}
+      </div>
+
       {/* Water & Supplements */}
       <div className="grid grid-cols-2 gap-3">
-        {/* Water */}
         <div className="rounded-2xl bg-zinc-900 border border-zinc-800 p-3.5 flex flex-col justify-between">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-1.5 text-sky-400 text-xs font-semibold">
@@ -249,7 +406,6 @@ export const HomeTab: React.FC<Props> = ({
           </div>
         </div>
 
-        {/* Supplements */}
         <div className="rounded-2xl bg-zinc-900 border border-zinc-800 p-3.5">
           <div className="flex items-center justify-between mb-2">
             <div className={`flex items-center gap-1.5 text-xs font-semibold ${theme.accentText}`}>
@@ -280,6 +436,63 @@ export const HomeTab: React.FC<Props> = ({
             ))}
           </div>
         </div>
+      </div>
+
+      {/* Intermittent Fasting (IF) Timer */}
+      <div className="rounded-2xl bg-zinc-900 border border-zinc-800 p-3.5 space-y-2.5">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-1.5 text-xs font-bold text-zinc-200">
+            <Clock className="w-4 h-4 text-purple-400" /> 공복 · 간헐적 단식 타이머
+          </div>
+          <div className="flex gap-1">
+            {([12, 14, 16, 18] as const).map((h) => (
+              <button
+                key={h}
+                type="button"
+                onClick={() => onUpdateFasting({ ...fasting, targetHours: h })}
+                className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                  fasting.targetHours === h ? 'bg-purple-500 text-white' : 'bg-zinc-950 text-zinc-400 border border-zinc-800'
+                }`}
+              >
+                {h}h
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between">
+          <div>
+            <div className="text-sm font-bold text-zinc-100">
+              {fasting.active
+                ? `${fastingElapsedHrs}시간 ${fastingElapsedMins}분 공복 중 (${fastingPct}%)`
+                : `목표 ${fasting.targetHours}시간 단식 대기 중`}
+            </div>
+            <div className="text-[11px] text-zinc-400">
+              {fasting.active ? '물·블랙커피·차는 자유롭게 섭취 가능' : '마지막 식사 후 시작 버튼을 눌러주세요'}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              onUpdateFasting(
+                fasting.active
+                  ? { ...fasting, active: false, startedAt: undefined }
+                  : { ...fasting, active: true, startedAt: new Date().toISOString() }
+              )
+            }
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold ${
+              fasting.active ? 'bg-zinc-800 text-zinc-200' : 'bg-purple-500 text-white'
+            }`}
+          >
+            {fasting.active ? '공복 종료' : '단식 시작'}
+          </button>
+        </div>
+
+        {fasting.active && (
+          <div className="h-1.5 rounded-full bg-zinc-800 overflow-hidden">
+            <div className="h-full rounded-full bg-gradient-to-r from-purple-500 to-rose-400" style={{ width: `${fastingPct}%` }} />
+          </div>
+        )}
       </div>
 
       {/* Diet Mode Extra Quick Cardio & Stretching */}
@@ -410,21 +623,18 @@ export const HomeTab: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Bodyweight Routine (Mon/Wed/Fri, 3 Stages) */}
+      {/* Bodyweight Routine */}
       <div className="rounded-2xl bg-zinc-900 border border-zinc-800 p-4">
         <div className="flex items-center justify-between mb-2">
           <div>
             <h2 className="text-sm font-bold text-zinc-100">맨몸운동 루틴 (월·수·금)</h2>
-            <p className="text-[11px] text-zinc-400 mt-0.5">
-              전부 3세트 · 종목 간 30~60초 · 세트 후 2분 휴식
-            </p>
+            <p className="text-[11px] text-zinc-400 mt-0.5">전부 3세트 · 종목 간 30~60초 · 세트 후 2분 휴식</p>
           </div>
           <span className={`text-xs font-bold px-2.5 py-1 rounded-xl ${theme.badgeClass}`}>
             {completedCoreCount}/6 완료
           </span>
         </div>
 
-        {/* Stage Switcher */}
         <div className="grid grid-cols-3 gap-1.5 my-3">
           {([1, 2, 3] as RoutineStage[]).map((s) => (
             <button
@@ -442,7 +652,6 @@ export const HomeTab: React.FC<Props> = ({
           ))}
         </div>
 
-        {/* 6 Exercises List */}
         <div className="space-y-2">
           {CORE_EXERCISES.map((ex) => {
             const st = ex.stages[profile.stage];
@@ -451,9 +660,7 @@ export const HomeTab: React.FC<Props> = ({
               <div
                 key={ex.id}
                 className={`flex items-center justify-between p-2.5 rounded-xl border transition ${
-                  done
-                    ? 'bg-zinc-950/60 border-zinc-800/60 opacity-80'
-                    : 'bg-zinc-950 border-zinc-800'
+                  done ? 'bg-zinc-950/60 border-zinc-800/60 opacity-80' : 'bg-zinc-950 border-zinc-800'
                 }`}
               >
                 <div className="min-w-0 flex-1 pr-2">

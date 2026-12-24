@@ -172,9 +172,9 @@ export async function analyzeFoodWithGemini(
       ? '사용자는 벌크업(증량·근성장) 모드입니다. 단백질과 탄수화물 보충 관점에서 한 줄 한국어 평가를 작성하세요.'
       : '사용자는 다이어트(체중 감량) 모드입니다. 칼로리 조절과 탄단지 비중 관점에서 한 줄 한국어 평가를 작성하세요.';
 
-  const prompt = `이 음식 사진을 분석하여 아래 JSON 객체만 정확히 반환하세요.
+  const prompt = `이 음식·간식·음료 사진을 분석하여 아래 JSON 객체만 정확히 반환하세요. 식사뿐 아니라 간식, 디저트, 단백질 쉐이크, 과일, 카페 음료도 모두 정확히 추정해 주세요.
 ${modeContext}
-{"name":"음식명","calories":520,"carbs":58,"protein":42,"fat":12,"aiComment":"45자 이내 한 줄 평가"}`;
+{"name":"음식 또는 간식명","calories":520,"carbs":58,"protein":42,"fat":12,"aiComment":"45자 이내 한 줄 평가"}`;
 
   onStatus?.('사용 가능한 AI 모델 확인 중...');
   const candidates = await discoverCandidateModels(cleanKey, signal);

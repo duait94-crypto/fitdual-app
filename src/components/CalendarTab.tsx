@@ -1,6 +1,19 @@
 import React, { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Plus, Minus, Trash2, Check, Flame, Scale, Utensils } from 'lucide-react';
-import { DailyLog, ExerciseId, UserProfile, WorkoutEntry } from '../types';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Plus,
+  Minus,
+  Trash2,
+  Check,
+  Flame,
+  Scale,
+  Utensils,
+  Dumbbell,
+  Camera,
+  StickyNote,
+} from 'lucide-react';
+import { DailyLog, ExerciseId, FavoriteMeal, MealEntry, MealType, UserProfile, WorkoutEntry } from '../types';
 import { CARDIO_EXERCISES, CORE_EXERCISES, getExerciseName, isCardioExercise, STAGE_LABELS } from '../data/exercises';
 import { estimateWorkoutBurn, formatDateKey, sumDailyBurn, sumDailyMeals } from '../utils/calculations';
 import { getModeTheme } from '../utils/theme';
@@ -8,21 +21,45 @@ import { getModeTheme } from '../utils/theme';
 interface Props {
   profile: UserProfile;
   logs: Record<string, DailyLog>;
+  favorites: FavoriteMeal[];
   onAddWorkout: (date: string, entry: Omit<WorkoutEntry, 'id' | 'timestamp'>) => void;
   onDeleteWorkout: (date: string, workoutId: string) => void;
+  onAddMeal: (date: string, meal: Omit<MealEntry, 'id' | 'timestamp'>) => void;
+  onDeleteMeal: (date: string, mealId: string) => void;
   onUpdateWeight: (date: string, weightKg: number) => void;
+  onUpdateMoodMemo: (date: string, mood?: 1 | 2 | 3 | 4 | 5, memo?: string) => void;
   onCompleteStageForDate: (date: string) => void;
+  onOpenDietForDate: (date: string) => void;
 }
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+const MOODS: Array<{ val: 1 | 2 | 3 | 4 | 5; emoji: string; label: string }> = [
+  { val: 1, emoji: '😫', label: '피곤' },
+  { val: 2, emoji: '😕', label: '부족' },
+  { val: 3, emoji: '😐', label: '보통' },
+  { val: 4, emoji: '🙂', label: '좋음' },
+  { val: 5, emoji: '🔥', label: '최상' },
+];
+
+const MEAL_LABELS: Record<MealType, string> = {
+  breakfast: '아침',
+  lunch: '점심',
+  dinner: '저녁',
+  snack: '간식',
+};
 
 export const CalendarTab: React.FC<Props> = ({
   profile,
   logs,
+  favorites,
   onAddWorkout,
   onDeleteWorkout,
+  onAddMeal,
+  onDeleteMeal,
   onUpdateWeight,
+  onUpdateMoodMemo,
   onCompleteStageForDate,
+  onOpenDietForDate,
 }) => {
   const theme = getModeTheme(profile.mode);
   const todayKey = formatDateKey(new Date());
@@ -32,6 +69,9 @@ export const CalendarTab: React.FC<Props> = ({
     return { year: now.getFullYear(), month: now.getMonth() };
   });
 
+  // Switch between Workout Add and Meal Add right inside the selected date
+  const [addPanel, setAddPanel] = useState<'workout' | 'meal'>('workout');
+
   // Quick workout logger state
   const [selectedEx, setSelectedEx] = useState<ExerciseId>('pushup');
   const [sets, setSets] = useState(3);
@@ -39,13 +79,23 @@ export const CalendarTab: React.FC<Props> = ({
   const [fmReps, setFmReps] = useState(10);
   const [assistReps, setAssistReps] = useState(6);
 
+  // Quick meal logger state right inside Calendar
+  const [mealType, setMealType] = useState<MealType>('lunch');
+  const [mealName, setMealName] = useState('');
+  const [mealCal, setMealCal] = useState('');
+  const [mealCarbs, setMealCarbs] = useState('');
+  const [mealProtein, setMealProtein] = useState('');
+  const [mealFat, setMealFat] = useState('');
+
   const selectedLog = logs[selectedDate];
   const [weightInput, setWeightInput] = useState(String(selectedLog?.weightKg ?? profile.currentWeightKg));
+  const [memoInput, setMemoInput] = useState(selectedLog?.memo ?? '');
 
   const selectDateAndSync = (dateKey: string) => {
     setSelectedDate(dateKey);
     const w = logs[dateKey]?.weightKg ?? profile.currentWeightKg;
     setWeightInput(String(w));
+    setMemoInput(logs[dateKey]?.memo ?? '');
   };
 
   const handleSelectExercise = (id: ExerciseId) => {
@@ -98,8 +148,26 @@ export const CalendarTab: React.FC<Props> = ({
     });
   };
 
+  const handleSaveCalendarMeal = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!mealName.trim()) return;
+    onAddMeal(selectedDate, {
+      mealType,
+      name: mealName.trim(),
+      calories: Math.max(0, Number(mealCal) || 0),
+      carbs: Math.max(0, Number(mealCarbs) || 0),
+      protein: Math.max(0, Number(mealProtein) || 0),
+      fat: Math.max(0, Number(mealFat) || 0),
+    });
+    setMealName('');
+    setMealCal('');
+    setMealCarbs('');
+    setMealProtein('');
+    setMealFat('');
+  };
+
   const dayMealSum = sumDailyMeals(selectedLog);
-  const dayBurnSum = sumDailyBurn(selectedLog);
+  const dayBurnSum = sumDailyBurn(selectedLog) + (selectedLog?.health?.activeCaloriesKcal ?? 0);
   const isCardio = isCardioExercise(selectedEx);
   const unitLabel = selectedEx === 'plank' ? '초' : isCardio ? '분' : '회';
 
@@ -172,9 +240,9 @@ export const CalendarTab: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Selected Day Summary & Weight */}
-      <div className="rounded-2xl bg-zinc-900 border border-zinc-800 p-3.5">
-        <div className="flex items-center justify-between mb-3">
+      {/* Selected Day Summary, Weight, Mood & Memo */}
+      <div className="rounded-2xl bg-zinc-900 border border-zinc-800 p-3.5 space-y-3">
+        <div className="flex items-center justify-between">
           <span className="text-sm font-bold text-zinc-100">{selectedDate} 기록</span>
           <div className="flex items-center gap-1.5">
             <Scale className="w-3.5 h-3.5 text-zinc-400" />
@@ -198,7 +266,7 @@ export const CalendarTab: React.FC<Props> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-2.5 mb-3">
+        <div className="grid grid-cols-2 gap-2.5">
           <div className="rounded-xl bg-zinc-950 p-2.5 flex items-center gap-2.5">
             <Flame className="w-4 h-4 text-orange-400 shrink-0" />
             <div>
@@ -215,10 +283,51 @@ export const CalendarTab: React.FC<Props> = ({
           </div>
         </div>
 
-        {/* Recorded workouts */}
-        {selectedLog && selectedLog.workouts.length > 0 ? (
-          <div className="space-y-1.5">
-            {selectedLog.workouts.map((w) => (
+        {/* Mood & Daily Memo */}
+        <div className="rounded-xl bg-zinc-950 border border-zinc-800/80 p-2.5 space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] text-zinc-400 flex items-center gap-1">
+              <StickyNote className="w-3 h-3" /> 컨디션 & 한 줄 메모
+            </span>
+            <div className="flex items-center gap-1">
+              {MOODS.map((m) => (
+                <button
+                  key={m.val}
+                  type="button"
+                  onClick={() => onUpdateMoodMemo(selectedDate, m.val, memoInput)}
+                  className={`w-6 h-6 rounded-lg text-xs flex items-center justify-center transition ${
+                    selectedLog?.mood === m.val ? 'bg-zinc-700 scale-110' : 'opacity-45 hover:opacity-80'
+                  }`}
+                  title={m.label}
+                >
+                  {m.emoji}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="flex gap-1.5">
+            <input
+              type="text"
+              value={memoInput}
+              onChange={(e) => setMemoInput(e.target.value)}
+              placeholder="오늘 운동 컨디션이나 식단 메모를 남겨보세요"
+              className="flex-1 rounded-lg bg-zinc-900 border border-zinc-800 px-2.5 py-1.5 text-[11px] text-zinc-200"
+            />
+            <button
+              type="button"
+              onClick={() => onUpdateMoodMemo(selectedDate, selectedLog?.mood, memoInput)}
+              className="px-2.5 py-1 rounded-lg bg-zinc-800 text-[11px] text-zinc-200 font-semibold"
+            >
+              저장
+            </button>
+          </div>
+        </div>
+
+        {/* Recorded Workouts */}
+        <div className="space-y-1.5">
+          <div className="text-[11px] font-bold text-zinc-400">운동 내역 ({selectedLog?.workouts.length ?? 0})</div>
+          {selectedLog && selectedLog.workouts.length > 0 ? (
+            selectedLog.workouts.map((w) => (
               <div
                 key={w.id}
                 className="flex items-center justify-between px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800/80 text-xs"
@@ -244,175 +353,349 @@ export const CalendarTab: React.FC<Props> = ({
                   </button>
                 </div>
               </div>
-            ))}
+            ))
+          ) : (
+            <div className="text-xs text-zinc-500 text-center py-2">기록된 운동이 없습니다.</div>
+          )}
+        </div>
+
+        {/* Recorded Meals */}
+        <div className="space-y-1.5 pt-1 border-t border-zinc-800/80">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold text-zinc-400">식단 내역 ({selectedLog?.meals.length ?? 0})</span>
+            <button
+              type="button"
+              onClick={() => onOpenDietForDate(selectedDate)}
+              className={`text-[11px] font-semibold flex items-center gap-1 ${theme.accentText}`}
+            >
+              <Camera className="w-3 h-3" /> AI 사진으로 이 날짜 추가
+            </button>
           </div>
-        ) : (
-          <div className="text-xs text-zinc-500 text-center py-3">이 날짜에 기록된 운동이 없습니다.</div>
-        )}
+          {selectedLog && selectedLog.meals.length > 0 ? (
+            selectedLog.meals.map((m) => (
+              <div
+                key={m.id}
+                className="flex items-center justify-between px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800/80 text-xs"
+              >
+                <div className="min-w-0 pr-2">
+                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300 mr-1.5">
+                    {MEAL_LABELS[m.mealType]}
+                  </span>
+                  <span className="font-semibold text-zinc-100">{m.name}</span>
+                  <div className="text-[10px] text-zinc-400 mt-0.5">
+                    {m.calories}kcal · 탄{m.carbs} · 단{m.protein} · 지{m.fat}
+                  </div>
+                </div>
+                <button
+                  onClick={() => onDeleteMeal(selectedDate, m.id)}
+                  className="text-zinc-500 hover:text-red-400 shrink-0"
+                  aria-label="식단 삭제"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ))
+          ) : (
+            <div className="text-xs text-zinc-500 text-center py-2">기록된 식단이 없습니다.</div>
+          )}
+        </div>
       </div>
 
-      {/* Easy Workout Logger */}
+      {/* Quick Add Panel Right Inside Calendar (Workout OR Meal/Snack) */}
       <div className="rounded-2xl bg-zinc-900 border border-zinc-800 p-4 space-y-3">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-bold text-zinc-100">간편 운동 기록</h3>
+        <div className="flex bg-zinc-950 border border-zinc-800 rounded-xl p-0.5">
           <button
-            onClick={() => onCompleteStageForDate(selectedDate)}
-            className={`text-[11px] font-semibold px-2.5 py-1 rounded-lg ${theme.badgeClass}`}
+            type="button"
+            onClick={() => setAddPanel('workout')}
+            className={`flex-1 py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+              addPanel === 'workout'
+                ? profile.mode === 'bulk'
+                  ? 'bg-emerald-500 text-zinc-950'
+                  : 'bg-rose-500 text-white'
+                : 'text-zinc-400'
+            }`}
           >
-            {STAGE_LABELS[profile.stage].title} 목표치 그대로 완료
+            <Dumbbell className="w-3.5 h-3.5" /> 운동 추가
+          </button>
+          <button
+            type="button"
+            onClick={() => setAddPanel('meal')}
+            className={`flex-1 py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+              addPanel === 'meal'
+                ? profile.mode === 'bulk'
+                  ? 'bg-emerald-500 text-zinc-950'
+                  : 'bg-rose-500 text-white'
+                : 'text-zinc-400'
+            }`}
+          >
+            <Utensils className="w-3.5 h-3.5" /> 식단·간식 추가
           </button>
         </div>
 
-        {/* Exercise Selector Pills */}
-        <div className="flex flex-wrap gap-1.5">
-          {CORE_EXERCISES.map((ex) => (
-            <button
-              key={ex.id}
-              onClick={() => handleSelectExercise(ex.id)}
-              className={`px-2.5 py-1.5 rounded-xl text-xs font-medium transition ${
-                selectedEx === ex.id
-                  ? profile.mode === 'bulk'
-                    ? 'bg-emerald-500 text-zinc-950 font-bold'
-                    : 'bg-rose-500 text-white font-bold'
-                  : 'bg-zinc-950 text-zinc-300 border border-zinc-800'
-              }`}
-            >
-              {ex.name}
-            </button>
-          ))}
-          {CARDIO_EXERCISES.map((c) => (
-            <button
-              key={c.id}
-              onClick={() => handleSelectExercise(c.id)}
-              className={`px-2.5 py-1.5 rounded-xl text-xs font-medium transition ${
-                selectedEx === c.id
-                  ? 'bg-sky-500 text-zinc-950 font-bold'
-                  : 'bg-zinc-950 text-zinc-400 border border-zinc-800'
-              }`}
-            >
-              {c.name}
-            </button>
-          ))}
-        </div>
+        {addPanel === 'workout' ? (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-zinc-300">{selectedDate} 운동 기록</span>
+              <button
+                onClick={() => onCompleteStageForDate(selectedDate)}
+                className={`text-[11px] font-semibold px-2.5 py-1 rounded-lg ${theme.badgeClass}`}
+              >
+                {STAGE_LABELS[profile.stage].title} 목표치 완료
+              </button>
+            </div>
 
-        {/* Push-up Split Input (FM vs Assisted) */}
-        {selectedEx === 'pushup' ? (
-          <div className="grid grid-cols-2 gap-2.5">
-            <div className="rounded-xl bg-zinc-950 border border-zinc-800 p-2.5">
-              <div className="text-[11px] text-emerald-400 font-semibold mb-1.5">FM 정자세 (회)</div>
-              <div className="flex items-center justify-between">
+            <div className="flex flex-wrap gap-1.5">
+              {CORE_EXERCISES.map((ex) => (
                 <button
-                  onClick={() => setFmReps((v) => Math.max(0, v - 1))}
-                  className="p-1.5 rounded-lg bg-zinc-800 text-zinc-200"
-                >
-                  <Minus className="w-3.5 h-3.5" />
-                </button>
-                <span className="text-base font-bold">{fmReps}</span>
-                <button
-                  onClick={() => setFmReps((v) => v + 1)}
-                  className="p-1.5 rounded-lg bg-zinc-800 text-zinc-200"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-            <div className="rounded-xl bg-zinc-950 border border-zinc-800 p-2.5">
-              <div className="text-[11px] text-amber-400 font-semibold mb-1.5">보조 인클라인/무릎 (회)</div>
-              <div className="flex items-center justify-between">
-                <button
-                  onClick={() => setAssistReps((v) => Math.max(0, v - 1))}
-                  className="p-1.5 rounded-lg bg-zinc-800 text-zinc-200"
-                >
-                  <Minus className="w-3.5 h-3.5" />
-                </button>
-                <span className="text-base font-bold">{assistReps}</span>
-                <button
-                  onClick={() => setAssistReps((v) => v + 1)}
-                  className="p-1.5 rounded-lg bg-zinc-800 text-zinc-200"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-          </div>
-        ) : (
-          <div className="rounded-xl bg-zinc-950 border border-zinc-800 p-3">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs text-zinc-400">
-                {getExerciseName(selectedEx)} ({unitLabel})
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => setReps((v) => Math.max(1, v - (selectedEx === 'plank' || isCardio ? 5 : 1)))}
-                  className="p-1.5 rounded-lg bg-zinc-800 text-zinc-200"
-                >
-                  <Minus className="w-3.5 h-3.5" />
-                </button>
-                <span className="text-base font-bold w-12 text-center">
-                  {reps}
-                  {unitLabel}
-                </span>
-                <button
-                  onClick={() => setReps((v) => v + (selectedEx === 'plank' || isCardio ? 5 : 1))}
-                  className="p-1.5 rounded-lg bg-zinc-800 text-zinc-200"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-            <div className="flex gap-1.5">
-              {(isCardio ? [15, 20, 30, 45, 60] : selectedEx === 'plank' ? [30, 40, 50, 60] : [12, 15, 20, 25, 30]).map(
-                (preset) => (
-                  <button
-                    key={preset}
-                    onClick={() => setReps(preset)}
-                    className={`flex-1 py-1 rounded-lg text-[11px] ${
-                      reps === preset ? 'bg-zinc-700 text-white font-bold' : 'bg-zinc-900 text-zinc-400'
-                    }`}
-                  >
-                    {preset}
-                    {unitLabel}
-                  </button>
-                )
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Sets Selector (for core exercises) */}
-        {!isCardio && (
-          <div className="flex items-center justify-between rounded-xl bg-zinc-950 border border-zinc-800 px-3 py-2">
-            <span className="text-xs text-zinc-400">세트 수</span>
-            <div className="flex items-center gap-2">
-              {[1, 2, 3, 4, 5].map((s) => (
-                <button
-                  key={s}
-                  onClick={() => setSets(s)}
-                  className={`w-8 h-7 rounded-lg text-xs font-bold ${
-                    sets === s
+                  key={ex.id}
+                  onClick={() => handleSelectExercise(ex.id)}
+                  className={`px-2.5 py-1.5 rounded-xl text-xs font-medium transition ${
+                    selectedEx === ex.id
                       ? profile.mode === 'bulk'
-                        ? 'bg-emerald-500 text-zinc-950'
-                        : 'bg-rose-500 text-white'
-                      : 'bg-zinc-800 text-zinc-300'
+                        ? 'bg-emerald-500 text-zinc-950 font-bold'
+                        : 'bg-rose-500 text-white font-bold'
+                      : 'bg-zinc-950 text-zinc-300 border border-zinc-800'
                   }`}
                 >
-                  {s}
+                  {ex.name}
+                </button>
+              ))}
+              {CARDIO_EXERCISES.map((c) => (
+                <button
+                  key={c.id}
+                  onClick={() => handleSelectExercise(c.id)}
+                  className={`px-2.5 py-1.5 rounded-xl text-xs font-medium transition ${
+                    selectedEx === c.id
+                      ? 'bg-sky-500 text-zinc-950 font-bold'
+                      : 'bg-zinc-950 text-zinc-400 border border-zinc-800'
+                  }`}
+                >
+                  {c.name}
                 </button>
               ))}
             </div>
-          </div>
-        )}
 
-        <button
-          onClick={handleSaveWorkout}
-          className={`w-full py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 ${
-            profile.mode === 'bulk'
-              ? 'bg-emerald-500 hover:bg-emerald-400 text-zinc-950'
-              : 'bg-rose-500 hover:bg-rose-400 text-white'
-          }`}
-        >
-          <Check className="w-4 h-4" /> {selectedDate}에 기록 추가
-        </button>
+            {selectedEx === 'pushup' ? (
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="rounded-xl bg-zinc-950 border border-zinc-800 p-2.5">
+                  <div className="text-[11px] text-emerald-400 font-semibold mb-1.5">FM 정자세 (회)</div>
+                  <div className="flex items-center justify-between">
+                    <button
+                      onClick={() => setFmReps((v) => Math.max(0, v - 1))}
+                      className="p-1.5 rounded-lg bg-zinc-800 text-zinc-200"
+                    >
+                      <Minus className="w-3.5 h-3.5" />
+                    </button>
+                    <span className="text-base font-bold">{fmReps}</span>
+                    <button
+                      onClick={() => setFmReps((v) => v + 1)}
+                      className="p-1.5 rounded-lg bg-zinc-800 text-zinc-200"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+                <div className="rounded-xl bg-zinc-950 border border-zinc-800 p-2.5">
+                  <div className="text-[11px] text-amber-400 font-semibold mb-1.5">보조 인클라인/무릎 (회)</div>
+                  <div className="flex items-center justify-between">
+                    <button
+                      onClick={() => setAssistReps((v) => Math.max(0, v - 1))}
+                      className="p-1.5 rounded-lg bg-zinc-800 text-zinc-200"
+                    >
+                      <Minus className="w-3.5 h-3.5" />
+                    </button>
+                    <span className="text-base font-bold">{assistReps}</span>
+                    <button
+                      onClick={() => setAssistReps((v) => v + 1)}
+                      className="p-1.5 rounded-lg bg-zinc-800 text-zinc-200"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="rounded-xl bg-zinc-950 border border-zinc-800 p-3">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-xs text-zinc-400">
+                    {getExerciseName(selectedEx)} ({unitLabel})
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => setReps((v) => Math.max(1, v - (selectedEx === 'plank' || isCardio ? 5 : 1)))}
+                      className="p-1.5 rounded-lg bg-zinc-800 text-zinc-200"
+                    >
+                      <Minus className="w-3.5 h-3.5" />
+                    </button>
+                    <span className="text-base font-bold w-12 text-center">
+                      {reps}
+                      {unitLabel}
+                    </span>
+                    <button
+                      onClick={() => setReps((v) => v + (selectedEx === 'plank' || isCardio ? 5 : 1))}
+                      className="p-1.5 rounded-lg bg-zinc-800 text-zinc-200"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+                <div className="flex gap-1.5">
+                  {(isCardio ? [15, 20, 30, 45, 60] : selectedEx === 'plank' ? [30, 40, 50, 60] : [12, 15, 20, 25, 30]).map(
+                    (preset) => (
+                      <button
+                        key={preset}
+                        onClick={() => setReps(preset)}
+                        className={`flex-1 py-1 rounded-lg text-[11px] ${
+                          reps === preset ? 'bg-zinc-700 text-white font-bold' : 'bg-zinc-900 text-zinc-400'
+                        }`}
+                      >
+                        {preset}
+                        {unitLabel}
+                      </button>
+                    )
+                  )}
+                </div>
+              </div>
+            )}
+
+            {!isCardio && (
+              <div className="flex items-center justify-between rounded-xl bg-zinc-950 border border-zinc-800 px-3 py-2">
+                <span className="text-xs text-zinc-400">세트 수</span>
+                <div className="flex items-center gap-2">
+                  {[1, 2, 3, 4, 5].map((s) => (
+                    <button
+                      key={s}
+                      onClick={() => setSets(s)}
+                      className={`w-8 h-7 rounded-lg text-xs font-bold ${
+                        sets === s
+                          ? profile.mode === 'bulk'
+                            ? 'bg-emerald-500 text-zinc-950'
+                            : 'bg-rose-500 text-white'
+                          : 'bg-zinc-800 text-zinc-300'
+                      }`}
+                    >
+                      {s}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <button
+              onClick={handleSaveWorkout}
+              className={`w-full py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 ${
+                profile.mode === 'bulk'
+                  ? 'bg-emerald-500 hover:bg-emerald-400 text-zinc-950'
+                  : 'bg-rose-500 hover:bg-rose-400 text-white'
+              }`}
+            >
+              <Check className="w-4 h-4" /> {selectedDate}에 운동 추가
+            </button>
+          </div>
+        ) : (
+          <form onSubmit={handleSaveCalendarMeal} className="space-y-2.5">
+            <div className="grid grid-cols-4 gap-1.5">
+              {(['breakfast', 'lunch', 'dinner', 'snack'] as MealType[]).map((mt) => (
+                <button
+                  key={mt}
+                  type="button"
+                  onClick={() => setMealType(mt)}
+                  className={`py-1.5 rounded-xl text-xs font-semibold ${
+                    mealType === mt
+                      ? profile.mode === 'bulk'
+                        ? 'bg-emerald-500 text-zinc-950 font-bold'
+                        : 'bg-rose-500 text-white font-bold'
+                      : 'bg-zinc-950 text-zinc-400 border border-zinc-800'
+                  }`}
+                >
+                  {MEAL_LABELS[mt]}
+                </button>
+              ))}
+            </div>
+
+            {/* Quick favorites chips */}
+            <div className="flex gap-1.5 overflow-x-auto pb-1">
+              {favorites.slice(0, 5).map((fav) => (
+                <button
+                  key={fav.id}
+                  type="button"
+                  onClick={() => {
+                    setMealName(fav.name);
+                    setMealCal(String(fav.calories));
+                    setMealCarbs(String(fav.carbs));
+                    setMealProtein(String(fav.protein));
+                    setMealFat(String(fav.fat));
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-[11px] text-zinc-300 whitespace-nowrap shrink-0"
+                >
+                  ★ {fav.name}
+                </button>
+              ))}
+            </div>
+
+            <input
+              type="text"
+              value={mealName}
+              onChange={(e) => setMealName(e.target.value)}
+              placeholder="음식 또는 간식명 입력"
+              className="w-full rounded-xl bg-zinc-950 border border-zinc-800 px-3 py-2 text-xs"
+            />
+            <div className="grid grid-cols-4 gap-1.5">
+              <input
+                type="number"
+                inputMode="numeric"
+                value={mealCal}
+                onChange={(e) => setMealCal(e.target.value)}
+                placeholder="kcal"
+                className="w-full rounded-xl bg-zinc-950 border border-zinc-800 px-2 py-1.5 text-xs"
+              />
+              <input
+                type="number"
+                inputMode="numeric"
+                value={mealCarbs}
+                onChange={(e) => setMealCarbs(e.target.value)}
+                placeholder="탄(g)"
+                className="w-full rounded-xl bg-zinc-950 border border-zinc-800 px-2 py-1.5 text-xs"
+              />
+              <input
+                type="number"
+                inputMode="numeric"
+                value={mealProtein}
+                onChange={(e) => setMealProtein(e.target.value)}
+                placeholder="단(g)"
+                className="w-full rounded-xl bg-zinc-950 border border-zinc-800 px-2 py-1.5 text-xs"
+              />
+              <input
+                type="number"
+                inputMode="numeric"
+                value={mealFat}
+                onChange={(e) => setMealFat(e.target.value)}
+                placeholder="지(g)"
+                className="w-full rounded-xl bg-zinc-950 border border-zinc-800 px-2 py-1.5 text-xs"
+              />
+            </div>
+
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => onOpenDietForDate(selectedDate)}
+                className="px-3 py-2.5 rounded-xl bg-zinc-950 border border-zinc-700 text-zinc-200 text-xs font-semibold flex items-center gap-1 shrink-0"
+              >
+                <Camera className="w-3.5 h-3.5" /> AI 사진
+              </button>
+              <button
+                type="submit"
+                className={`flex-1 py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 ${
+                  profile.mode === 'bulk'
+                    ? 'bg-emerald-500 hover:bg-emerald-400 text-zinc-950'
+                    : 'bg-rose-500 hover:bg-rose-400 text-white'
+                }`}
+              >
+                <Check className="w-4 h-4" /> {selectedDate}에 {MEAL_LABELS[mealType]} 저장
+              </button>
+            </div>
+          </form>
+        )}
       </div>
     </div>
   );
