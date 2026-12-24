@@ -7,14 +7,37 @@ export interface AnalyzedFoodResult {
   protein: number;
   fat: number;
   aiComment: string;
+  modelUsed?: string;
 }
 
-const CACHED_MODEL_KEY = 'fitdual_active_gemini_model_v1';
+const CACHED_MODEL_KEY = 'fitdual_active_gemini_model_v2';
+
+function fetchWithTimeout(url: string, options: RequestInit, timeoutMs: number, externalSignal?: AbortSignal): Promise<Response> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      window.clearTimeout(timer);
+      controller.abort();
+    } else {
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+  }
+
+  return fetch(url, { ...options, signal: controller.signal }).finally(() => {
+    window.clearTimeout(timer);
+    if (externalSignal) {
+      externalSignal.removeEventListener('abort', onExternalAbort);
+    }
+  });
+}
 
 export async function resizeImageToBase64(
   file: File,
-  maxDim = 900,
-  quality = 0.78
+  maxDim = 640,
+  quality = 0.72
 ): Promise<{ base64: string; dataUrl: string; mimeType: string }> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -54,7 +77,6 @@ export async function resizeImageToBase64(
 
 function scoreModelName(name: string): number {
   const lower = name.toLowerCase();
-  // Exclude non-vision/specialized models
   if (
     lower.includes('tts') ||
     lower.includes('audio') ||
@@ -64,19 +86,22 @@ function scoreModelName(name: string): number {
     lower.includes('live') ||
     lower.includes('image-generation') ||
     lower.includes('robotics') ||
-    lower.includes('computer-use')
+    lower.includes('computer-use') ||
+    lower.includes('thinking')
   ) {
     return -1;
   }
   if (!lower.includes('gemini')) return -1;
 
   let score = 0;
-  if (lower.includes('flash')) score += 1000;
-  if (lower.includes('flash-latest')) score += 500;
-  if (lower.includes('lite')) score -= 80;
-  if (lower.includes('preview') || lower.includes('exp')) score -= 30;
+  // Prefer fast, reliable Flash / Flash-Lite models for quick food recognition
+  if (lower.includes('flash-lite')) score += 1200;
+  else if (lower.includes('flash')) score += 1050;
+  else if (lower.includes('pro')) score += 400;
 
-  // Extract version number e.g. gemini-3.8-flash -> 3.8, gemini-2.5-flash -> 2.5
+  if (lower.includes('latest')) score += 150;
+  if (lower.includes('preview') || lower.includes('exp')) score -= 40;
+
   const verMatch = lower.match(/gemini-(\d+(?:\.\d+)?)/);
   if (verMatch) {
     score += parseFloat(verMatch[1]) * 100;
@@ -84,7 +109,7 @@ function scoreModelName(name: string): number {
   return score;
 }
 
-async function discoverCandidateModels(apiKey: string): Promise<string[]> {
+async function discoverCandidateModels(apiKey: string, signal?: AbortSignal): Promise<string[]> {
   const candidates: string[] = [];
 
   try {
@@ -96,7 +121,7 @@ async function discoverCandidateModels(apiKey: string): Promise<string[]> {
 
   try {
     const listUrl = `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`;
-    const res = await fetch(listUrl);
+    const res = await fetchWithTimeout(listUrl, {}, 6000, signal);
     if (res.ok) {
       const json = await res.json();
       const models: Array<{ name: string; supportedGenerationMethods?: string[] }> = Array.isArray(json.models)
@@ -121,55 +146,21 @@ async function discoverCandidateModels(apiKey: string): Promise<string[]> {
     // fall through to static fallbacks
   }
 
-  const staticFallbacks = ['gemini-flash-latest', 'gemini-3-flash-preview', 'gemini-2.5-flash-lite', 'gemini-2.5-flash'];
+  const staticFallbacks = ['gemini-flash-lite-latest', 'gemini-flash-latest', 'gemini-2.5-flash-lite', 'gemini-3-flash-preview'];
   for (const fb of staticFallbacks) {
     if (!candidates.includes(fb)) candidates.push(fb);
   }
 
-  return candidates.slice(0, 6);
-}
-
-async function callGeminiModel(
-  apiKey: string,
-  modelName: string,
-  prompt: string,
-  base64Image: string,
-  mimeType: string
-): Promise<Response> {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-    modelName
-  )}:generateContent?key=${encodeURIComponent(apiKey)}`;
-
-  return fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      contents: [
-        {
-          parts: [
-            { text: prompt },
-            {
-              inline_data: {
-                mime_type: mimeType,
-                data: base64Image,
-              },
-            },
-          ],
-        },
-      ],
-      generationConfig: {
-        temperature: 0.2,
-        responseMimeType: 'application/json',
-      },
-    }),
-  });
+  return candidates.slice(0, 4);
 }
 
 export async function analyzeFoodWithGemini(
   apiKey: string,
   base64Image: string,
   mimeType: string,
-  mode: FitnessMode
+  mode: FitnessMode,
+  onStatus?: (msg: string) => void,
+  signal?: AbortSignal
 ): Promise<AnalyzedFoodResult> {
   const cleanKey = apiKey.trim();
   if (!cleanKey) {
@@ -178,26 +169,67 @@ export async function analyzeFoodWithGemini(
 
   const modeContext =
     mode === 'bulk'
-      ? '사용자는 현재 벌크업(근육량·체중 증가) 모드입니다. 단백질과 탄수화물 보충 관점에서 긍정적이고 실용적인 한 줄 한국어 평가를 작성하세요.'
-      : '사용자는 현재 다이어트(체중 감량) 모드입니다. 칼로리 조절, 포만감, 탄수화물/지방 비중 관점에서 실용적인 한 줄 한국어 평가를 작성하세요.';
+      ? '사용자는 벌크업(증량·근성장) 모드입니다. 단백질과 탄수화물 보충 관점에서 한 줄 한국어 평가를 작성하세요.'
+      : '사용자는 다이어트(체중 감량) 모드입니다. 칼로리 조절과 탄단지 비중 관점에서 한 줄 한국어 평가를 작성하세요.';
 
-  const prompt = `이 음식 사진을 분석하여 아래 JSON 형식으로만 정확히 응답해 주세요. 마크다운 코드블록 없이 순수 JSON 객체만 반환하세요.
+  const prompt = `이 음식 사진을 분석하여 아래 JSON 객체만 정확히 반환하세요.
 ${modeContext}
+{"name":"음식명","calories":520,"carbs":58,"protein":42,"fat":12,"aiComment":"45자 이내 한 줄 평가"}`;
 
-{
-  "name": "한국어 음식명 (예: 닭가슴살 현미 도시락)",
-  "calories": 520,
-  "carbs": 58,
-  "protein": 42,
-  "fat": 12,
-  "aiComment": "모드에 맞는 한 줄 평가 (45자 이내)"
-}`;
+  onStatus?.('사용 가능한 AI 모델 확인 중...');
+  const candidates = await discoverCandidateModels(cleanKey, signal);
+  let lastError = 'AI 서버 응답이 지연되고 있습니다. 잠시 후 다시 시도해 주세요.';
 
-  const candidates = await discoverCandidateModels(cleanKey);
-  let lastError = '사용 가능한 Gemini 모델을 찾지 못했습니다.';
+  for (let i = 0; i < candidates.length; i++) {
+    if (signal?.aborted) {
+      throw new Error('분석이 취소되었습니다.');
+    }
 
-  for (const modelName of candidates) {
-    const response = await callGeminiModel(cleanKey, modelName, prompt, base64Image, mimeType);
+    const modelName = candidates[i];
+    onStatus?.(`AI 음식 분석 중... (${modelName}, ${i + 1}/${candidates.length})`);
+
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+      modelName
+    )}:generateContent?key=${encodeURIComponent(cleanKey)}`;
+
+    let response: Response;
+    try {
+      response = await fetchWithTimeout(
+        url,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [
+              {
+                parts: [
+                  { text: prompt },
+                  {
+                    inline_data: {
+                      mime_type: mimeType,
+                      data: base64Image,
+                    },
+                  },
+                ],
+              },
+            ],
+            generationConfig: {
+              temperature: 0.2,
+              maxOutputTokens: 320,
+              responseMimeType: 'application/json',
+            },
+          }),
+        },
+        14000,
+        signal
+      );
+    } catch (err) {
+      if (signal?.aborted) {
+        throw new Error('분석이 취소되었습니다.');
+      }
+      lastError = `${modelName} 응답 시간 초과 (14초) — 다음 모델로 전환합니다.`;
+      continue;
+    }
 
     if (response.ok) {
       try {
@@ -208,11 +240,13 @@ ${modeContext}
       const data = await response.json();
       const rawText: string = data?.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
       if (!rawText) {
-        throw new Error('AI 응답이 비어 있습니다. 다시 시도해 주세요.');
+        lastError = `${modelName} 응답이 비어 있습니다.`;
+        continue;
       }
 
       const cleaned = rawText.replace(/```json\s*/gi, '').replace(/```/g, '').trim();
-      const parsed = JSON.parse(cleaned);
+      const jsonMatch = cleaned.match(/\{[\s\S]*\}/);
+      const parsed = JSON.parse(jsonMatch ? jsonMatch[0] : cleaned);
 
       return {
         name: String(parsed.name || '분석된 식단'),
@@ -221,13 +255,13 @@ ${modeContext}
         protein: Math.max(0, Math.round(Number(parsed.protein) || 0)),
         fat: Math.max(0, Math.round(Number(parsed.fat) || 0)),
         aiComment: String(parsed.aiComment || ''),
+        modelUsed: modelName,
       };
     }
 
     const errText = await response.text().catch(() => '');
-    lastError = `Gemini API 오류 (${response.status}, ${modelName}): ${errText.slice(0, 140)}`;
+    lastError = `Gemini API 오류 (${response.status}, ${modelName}): ${errText.slice(0, 120)}`;
 
-    // If model is deprecated (404), rate-limited (429), or temporarily overloaded (5xx), try the next model
     if (response.status === 404 || response.status === 429 || response.status >= 500) {
       try {
         if (localStorage.getItem(CACHED_MODEL_KEY) === modelName) {
@@ -239,7 +273,6 @@ ${modeContext}
       continue;
     }
 
-    // For auth errors (400/401/403), fail immediately
     throw new Error(lastError);
   }
 

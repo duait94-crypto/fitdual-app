@@ -52,17 +52,38 @@ export const DietTab: React.FC<Props> = ({
   const [imageThumb, setImageThumb] = useState<string | undefined>(undefined);
 
   const [analyzing, setAnalyzing] = useState(false);
+  const [analyzeStatus, setAnalyzeStatus] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [showFavorites, setShowFavorites] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
+
+  const handleCancelAnalyze = () => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setAnalyzing(false);
+    setAnalyzeStatus('');
+  };
 
   const handleImageFile = async (file?: File) => {
     if (!file) return;
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     setErrorMsg('');
     setAnalyzing(true);
+    setAnalyzeStatus('사진 압축 중...');
     try {
-      const resized = await resizeImageToBase64(file, 900, 0.78);
+      const resized = await resizeImageToBase64(file, 640, 0.72);
       setImageThumb(resized.dataUrl);
-      const result = await analyzeFoodWithGemini(geminiApiKey, resized.base64, resized.mimeType, profile.mode);
+      const result = await analyzeFoodWithGemini(
+        geminiApiKey,
+        resized.base64,
+        resized.mimeType,
+        profile.mode,
+        (status) => setAnalyzeStatus(status),
+        controller.signal
+      );
       setName(result.name);
       setCalories(String(result.calories));
       setCarbs(String(result.carbs));
@@ -73,6 +94,8 @@ export const DietTab: React.FC<Props> = ({
       setErrorMsg(err instanceof Error ? err.message : '이미지 분석 중 오류가 발생했습니다.');
     } finally {
       setAnalyzing(false);
+      setAnalyzeStatus('');
+      abortRef.current = null;
     }
   };
 
@@ -193,14 +216,22 @@ export const DietTab: React.FC<Props> = ({
           accept="image/*"
           capture="environment"
           className="hidden"
-          onChange={(e) => handleImageFile(e.target.files?.[0])}
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = '';
+            handleImageFile(f);
+          }}
         />
         <input
           ref={galleryRef}
           type="file"
           accept="image/*"
           className="hidden"
-          onChange={(e) => handleImageFile(e.target.files?.[0])}
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = '';
+            handleImageFile(f);
+          }}
         />
 
         <div className="grid grid-cols-2 gap-2.5">
@@ -222,6 +253,22 @@ export const DietTab: React.FC<Props> = ({
             <ImageIcon className="w-4 h-4" /> 갤러리 선택
           </button>
         </div>
+
+        {analyzing && (
+          <div className="rounded-xl bg-zinc-950 border border-zinc-800 px-3 py-2 flex items-center justify-between gap-2 text-xs text-zinc-300">
+            <span className="flex items-center gap-2 min-w-0 truncate">
+              <Loader2 className={`w-3.5 h-3.5 animate-spin shrink-0 ${theme.accentText}`} />
+              <span className="truncate">{analyzeStatus || 'AI 분석 중...'}</span>
+            </span>
+            <button
+              type="button"
+              onClick={handleCancelAnalyze}
+              className="px-2 py-0.5 rounded-lg bg-zinc-800 text-zinc-300 text-[11px] shrink-0"
+            >
+              취소
+            </button>
+          </div>
+        )}
 
         {errorMsg && (
           <div className="rounded-xl bg-red-500/10 border border-red-500/30 p-2.5 text-xs text-red-300 flex items-start gap-2">
