@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Flame, Dumbbell, ArrowRight, Sparkles } from 'lucide-react';
+import { Flame, Dumbbell, ArrowRight, Sparkles, LogIn } from 'lucide-react';
 import { FitnessMode, Gender, RoutineStage, UserProfile } from '../types';
 import { calculateNutritionTargets } from '../utils/calculations';
 import { STAGE_LABELS } from '../data/exercises';
@@ -8,9 +8,10 @@ interface Props {
   initialProfile: UserProfile;
   onComplete: (profile: UserProfile) => void;
   onLoadSample: (mode: FitnessMode) => void;
+  onOpenAuth: () => void;
 }
 
-export const Onboarding: React.FC<Props> = ({ initialProfile, onComplete, onLoadSample }) => {
+export const Onboarding: React.FC<Props> = ({ initialProfile, onComplete, onLoadSample, onOpenAuth }) => {
   const [mode, setMode] = useState<FitnessMode>(initialProfile.mode);
   const [name, setName] = useState(initialProfile.name === '사용자' ? '' : initialProfile.name);
   const [gender, setGender] = useState<Gender>(initialProfile.gender);
@@ -48,9 +49,18 @@ export const Onboarding: React.FC<Props> = ({ initialProfile, onComplete, onLoad
   return (
     <div className="min-h-full bg-zinc-950 text-zinc-100 p-5 pb-10 flex flex-col">
       <div className="mt-2 mb-5">
-        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-800 text-xs text-zinc-300 mb-3">
-          <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
-          올인원 듀얼 피트니스 앱
+        <div className="flex items-center justify-between mb-3">
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-800 text-xs text-zinc-300">
+            <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+            올인원 듀얼 피트니스 앱
+          </div>
+          <button
+            type="button"
+            onClick={onOpenAuth}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-500/15 border border-sky-500/35 text-xs font-bold text-sky-300"
+          >
+            <LogIn className="w-3.5 h-3.5" /> 로그인 / 가입
+          </button>
         </div>
         <h1 className="text-2xl font-bold tracking-tight">FitDual 시작하기</h1>
         <p className="text-sm text-zinc-400 mt-1">

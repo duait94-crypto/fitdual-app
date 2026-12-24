@@ -13,14 +13,24 @@ import {
   Upload,
   Trash2,
   Database,
+  Cloud,
+  LogIn,
+  LogOut,
 } from 'lucide-react';
+import type { User } from '@supabase/supabase-js';
 import { AppSettings, AppState, FitnessMode, UserProfile } from '../types';
 import { APP_VERSION } from '../version';
 import { checkLatestRelease } from '../utils/updater';
 import { downloadWorkoutIcs, sendTestNotification } from '../utils/helpers';
+import { getUserDisplayLabel } from '../utils/supabase';
 
 interface Props {
   state: AppState;
+  authUser: User | null;
+  lastCloudSync?: string;
+  onOpenAuth: () => void;
+  onSignOut: () => void;
+  onSyncCloudNow: () => Promise<string>;
   onClose: () => void;
   onUpdateProfile: (profile: UserProfile) => void;
   onUpdateSettings: (settings: AppSettings) => void;
@@ -35,6 +45,11 @@ const DAY_NAMES = ['일', '월', '화', '수', '목', '금', '토'];
 
 export const SettingsModal: React.FC<Props> = ({
   state,
+  authUser,
+  lastCloudSync,
+  onOpenAuth,
+  onSignOut,
+  onSyncCloudNow,
   onClose,
   onUpdateProfile,
   onUpdateSettings,
@@ -127,6 +142,63 @@ export const SettingsModal: React.FC<Props> = ({
               {statusMsg}
             </div>
           )}
+
+          {/* Account & Cloud Sync */}
+          <section className="space-y-2 rounded-2xl bg-zinc-950 border border-zinc-800 p-3">
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-zinc-200 flex items-center gap-1.5">
+                <Cloud className="w-3.5 h-3.5 text-sky-400" /> 계정 로그인 & 클라우드 동기화
+              </span>
+              {authUser && <span className="text-[10px] text-emerald-400 font-semibold">연결됨</span>}
+            </div>
+
+            {authUser ? (
+              <div className="space-y-2">
+                <div className="text-zinc-200 font-semibold">{getUserDisplayLabel(authUser)}</div>
+                {lastCloudSync && (
+                  <div className="text-[10px] text-zinc-500">마지막 클라우드 저장: {lastCloudSync}</div>
+                )}
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const msg = await onSyncCloudNow();
+                      setStatusMsg(msg);
+                    }}
+                    className="py-2 rounded-xl bg-sky-500/20 border border-sky-500/35 text-sky-300 font-bold flex items-center justify-center gap-1"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" /> 지금 동기화
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSignOut();
+                      setStatusMsg('로그아웃되었습니다.');
+                    }}
+                    className="py-2 rounded-xl bg-zinc-800 text-zinc-300 font-semibold flex items-center justify-center gap-1"
+                  >
+                    <LogOut className="w-3.5 h-3.5" /> 로그아웃
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <p className="text-[11px] text-zinc-400">
+                  구글·카카오 또는 휴대폰 번호로 로그인하면 폰을 바꿔도 모든 운동·식단 기록이 자동 동기화됩니다.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenAuth();
+                  }}
+                  className="w-full py-2.5 rounded-xl bg-sky-500 text-zinc-950 font-bold flex items-center justify-center gap-1.5"
+                >
+                  <LogIn className="w-4 h-4" /> 로그인 / 간편 회원가입
+                </button>
+              </div>
+            )}
+          </section>
 
           {/* Mode Switch & Profile */}
           <section className="space-y-2.5">

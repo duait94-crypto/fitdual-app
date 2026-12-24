@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Home,
   Calendar,
@@ -9,7 +9,11 @@ import {
   Dumbbell,
   Flame,
   Smartphone,
+  UserCircle2,
+  Cloud,
 } from 'lucide-react';
+import { App as CapApp } from '@capacitor/app';
+import type { User } from '@supabase/supabase-js';
 import {
   AppSettings,
   AppState,
@@ -46,6 +50,14 @@ import { StatsTab } from './components/StatsTab';
 import { GuideTab } from './components/GuideTab';
 import { SettingsModal } from './components/SettingsModal';
 import { UpdateModal } from './components/UpdateModal';
+import { AuthModal } from './components/AuthModal';
+import {
+  getSupabaseClient,
+  handleOAuthDeepLink,
+  loadCloudState,
+  saveCloudState,
+  signOutAccount,
+} from './utils/supabase';
 
 const STORAGE_KEY = 'fitdual_app_state_v1';
 
@@ -67,10 +79,93 @@ export const App: React.FC = () => {
   const [dietDate, setDietDate] = useState<string>(() => formatDateKey(new Date()));
   const [guideExerciseId, setGuideExerciseId] = useState<CoreExerciseId>('squat');
   const [showSettings, setShowSettings] = useState(false);
+  const [showAuth, setShowAuth] = useState(false);
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [lastCloudSync, setLastCloudSync] = useState<string | undefined>(undefined);
   const [updateRelease, setUpdateRelease] = useState<ReleaseInfo | null>(null);
   const [availableUpdate, setAvailableUpdate] = useState<ReleaseInfo | null>(null);
+  const cloudSyncTimer = useRef<number | null>(null);
+  const skipNextCloudSave = useRef(false);
 
   const todayKey = formatDateKey(new Date());
+
+  // Initialize Supabase session, Auth listener, and Android OAuth Deep Link handler
+  const refreshAuthSession = async () => {
+    const client = getSupabaseClient();
+    if (!client) {
+      setAuthUser(null);
+      return;
+    }
+    const { data } = await client.auth.getUser();
+    const user = data.user ?? null;
+    setAuthUser(user);
+    if (user) {
+      const cloud = await loadCloudState(user.id);
+      if (cloud?.appState?.profile) {
+        skipNextCloudSave.current = true;
+        setState(cloud.appState);
+        setLastCloudSync(new Date(cloud.updatedAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }));
+      }
+    }
+  };
+
+  useEffect(() => {
+    refreshAuthSession();
+
+    const client = getSupabaseClient();
+    const authSub = client?.auth.onAuthStateChange(async (event, session) => {
+      const user = session?.user ?? null;
+      setAuthUser(user);
+      if ((event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') && user) {
+        setShowAuth(false);
+        const cloud = await loadCloudState(user.id);
+        if (cloud?.appState?.profile) {
+          skipNextCloudSave.current = true;
+          setState(cloud.appState);
+          setLastCloudSync(new Date(cloud.updatedAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }));
+        }
+      }
+    });
+
+    const urlListenerPromise = CapApp.addListener('appUrlOpen', async ({ url }) => {
+      if (url && url.startsWith('com.fitdual.app://auth-callback')) {
+        const user = await handleOAuthDeepLink(url);
+        if (user) {
+          setAuthUser(user);
+          setShowAuth(false);
+          const cloud = await loadCloudState(user.id);
+          if (cloud?.appState?.profile) {
+            skipNextCloudSave.current = true;
+            setState(cloud.appState);
+          }
+        }
+      }
+    });
+
+    return () => {
+      authSub?.data.subscription.unsubscribe();
+      urlListenerPromise.then((h) => h.remove()).catch(() => {});
+    };
+  }, []);
+
+  // Debounced auto-sync to Supabase cloud when logged in
+  useEffect(() => {
+    if (!authUser) return;
+    if (skipNextCloudSave.current) {
+      skipNextCloudSave.current = false;
+      return;
+    }
+    if (cloudSyncTimer.current) window.clearTimeout(cloudSyncTimer.current);
+    cloudSyncTimer.current = window.setTimeout(async () => {
+      const res = await saveCloudState(authUser, state);
+      if (res.ok) {
+        setLastCloudSync(new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }));
+      }
+    }, 1500);
+    return () => {
+      if (cloudSyncTimer.current) window.clearTimeout(cloudSyncTimer.current);
+    };
+  }, [state, authUser]);
 
   // Persist to LocalStorage
   useEffect(() => {
@@ -308,6 +403,7 @@ export const App: React.FC = () => {
         initialProfile={state.profile}
         onComplete={handleCompleteOnboarding}
         onLoadSample={handleLoadSample}
+        onOpenAuth={() => setShowAuth(true)}
       />
     </div>
   ) : (
@@ -344,6 +440,18 @@ export const App: React.FC = () => {
               v{availableUpdate.version} 업데이트
             </button>
           )}
+          <button
+            onClick={() => setShowAuth(true)}
+            className={`p-2 rounded-xl border ${
+              authUser
+                ? 'bg-sky-500/15 border-sky-500/35 text-sky-300'
+                : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white'
+            }`}
+            aria-label="계정 로그인"
+            title={authUser ? '클라우드 연결됨' : '로그인 / 회원가입'}
+          >
+            {authUser ? <Cloud className="w-4 h-4" /> : <UserCircle2 className="w-4 h-4" />}
+          </button>
           <button
             onClick={() => setShowSettings(true)}
             className="p-2 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-300 hover:text-white"
@@ -497,6 +605,23 @@ export const App: React.FC = () => {
       {showSettings && (
         <SettingsModal
           state={state}
+          authUser={authUser}
+          lastCloudSync={lastCloudSync}
+          onOpenAuth={() => setShowAuth(true)}
+          onSignOut={async () => {
+            await signOutAccount();
+            setAuthUser(null);
+            setLastCloudSync(undefined);
+          }}
+          onSyncCloudNow={async () => {
+            if (!authUser) return '로그인이 필요합니다.';
+            const res = await saveCloudState(authUser, state);
+            if (res.ok) {
+              setLastCloudSync(new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }));
+              return '클라우드에 최신 기록을 저장했습니다.';
+            }
+            return `동기화 실패: ${res.error}`;
+          }}
           onClose={() => setShowSettings(false)}
           onUpdateProfile={handleUpdateProfile}
           onUpdateSettings={handleUpdateSettings}
@@ -511,6 +636,17 @@ export const App: React.FC = () => {
             setShowSettings(false);
             setAvailableUpdate(rel);
             setUpdateRelease(rel);
+          }}
+        />
+      )}
+
+      {showAuth && (
+        <AuthModal
+          mode={state.profile.mode}
+          onClose={() => setShowAuth(false)}
+          onAuthSuccess={async () => {
+            await refreshAuthSession();
+            setShowAuth(false);
           }}
         />
       )}
