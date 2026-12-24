@@ -103,13 +103,22 @@ export const SettingsModal: React.FC<Props> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-40 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="w-full max-w-[390px] max-h-[88vh] rounded-t-3xl sm:rounded-3xl bg-zinc-900 border border-zinc-800 flex flex-col overflow-hidden">
-        <div className="flex items-center justify-between px-4 py-3.5 border-b border-zinc-800">
+    <div className="fixed inset-0 z-40 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 pb-6">
+      <div className="w-full max-w-[390px] max-h-[82dvh] rounded-3xl bg-zinc-900 border border-zinc-800 flex flex-col overflow-hidden shadow-2xl">
+        <div className="flex items-center justify-between px-4 py-3.5 border-b border-zinc-800 shrink-0">
           <h2 className="text-sm font-bold text-zinc-100">설정 · 모드 · 업데이트</h2>
-          <button onClick={onClose} className="p-1 text-zinc-400 hover:text-zinc-200">
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleSave}
+              className="px-3 py-1 rounded-lg bg-zinc-100 text-zinc-950 font-bold text-xs hover:bg-white"
+            >
+              저장
+            </button>
+            <button onClick={onClose} className="p-1 text-zinc-400 hover:text-zinc-200">
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         <div className="overflow-y-auto p-4 space-y-5 text-xs">
@@ -349,11 +358,11 @@ export const SettingsModal: React.FC<Props> = ({
           </section>
         </div>
 
-        <div className="p-3.5 border-t border-zinc-800">
+        <div className="p-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-zinc-800 shrink-0">
           <button
             type="button"
             onClick={handleSave}
-            className="w-full py-2.5 rounded-xl bg-zinc-100 text-zinc-950 font-bold text-xs hover:bg-white"
+            className="w-full py-3 rounded-xl bg-zinc-100 text-zinc-950 font-bold text-xs hover:bg-white"
           >
             변경사항 저장
           </button>
