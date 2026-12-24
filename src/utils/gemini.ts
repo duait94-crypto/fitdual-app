@@ -227,8 +227,8 @@ ${modeContext}
     const errText = await response.text().catch(() => '');
     lastError = `Gemini API 오류 (${response.status}, ${modelName}): ${errText.slice(0, 140)}`;
 
-    // If model is deprecated/unavailable (404) or rate-limited (429), try the next discovered model
-    if (response.status === 404 || response.status === 429) {
+    // If model is deprecated (404), rate-limited (429), or temporarily overloaded (5xx), try the next model
+    if (response.status === 404 || response.status === 429 || response.status >= 500) {
       try {
         if (localStorage.getItem(CACHED_MODEL_KEY) === modelName) {
           localStorage.removeItem(CACHED_MODEL_KEY);
