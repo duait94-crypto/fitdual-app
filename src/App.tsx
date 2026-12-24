@@ -65,6 +65,7 @@ export const App: React.FC = () => {
   const [guideExerciseId, setGuideExerciseId] = useState<CoreExerciseId>('squat');
   const [showSettings, setShowSettings] = useState(false);
   const [updateRelease, setUpdateRelease] = useState<ReleaseInfo | null>(null);
+  const [availableUpdate, setAvailableUpdate] = useState<ReleaseInfo | null>(null);
 
   const todayKey = formatDateKey(new Date());
 
@@ -84,6 +85,7 @@ export const App: React.FC = () => {
     let cancelled = false;
     checkLatestRelease(repo).then((res) => {
       if (!cancelled && res.hasUpdate && res.release) {
+        setAvailableUpdate(res.release);
         setUpdateRelease(res.release);
       }
     });
@@ -312,13 +314,23 @@ export const App: React.FC = () => {
           </div>
         </div>
 
-        <button
-          onClick={() => setShowSettings(true)}
-          className="p-2 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-300 hover:text-white"
-          aria-label="설정 열기"
-        >
-          <Settings className="w-4 h-4" />
-        </button>
+        <div className="flex items-center gap-1.5">
+          {availableUpdate && (
+            <button
+              onClick={() => setUpdateRelease(availableUpdate)}
+              className="px-2.5 py-1.5 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[11px] font-bold animate-pulse"
+            >
+              v{availableUpdate.version} 업데이트
+            </button>
+          )}
+          <button
+            onClick={() => setShowSettings(true)}
+            className="p-2 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-300 hover:text-white"
+            aria-label="설정 열기"
+          >
+            <Settings className="w-4 h-4" />
+          </button>
+        </div>
       </header>
 
       {/* Main Scrollable Content */}
@@ -463,6 +475,7 @@ export const App: React.FC = () => {
           }}
           onFoundRelease={(rel) => {
             setShowSettings(false);
+            setAvailableUpdate(rel);
             setUpdateRelease(rel);
           }}
         />

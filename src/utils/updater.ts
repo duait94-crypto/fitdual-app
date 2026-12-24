@@ -1,5 +1,53 @@
+import { Capacitor, registerPlugin } from '@capacitor/core';
+import type { PluginListenerHandle } from '@capacitor/core';
 import { ReleaseInfo } from '../types';
 import { APP_VERSION } from '../version';
+
+interface AppUpdaterPlugin {
+  downloadAndInstall(options: { url: string; fileName?: string }): Promise<{ status: 'installing' | 'permission_required' }>;
+  addListener(
+    eventName: 'downloadProgress',
+    listenerFunc: (data: { progress: number; downloadedBytes?: number; totalBytes?: number }) => void
+  ): Promise<PluginListenerHandle>;
+}
+
+const AppUpdater = registerPlugin<AppUpdaterPlugin>('AppUpdater');
+
+export function isNativeAndroid(): boolean {
+  return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
+}
+
+export async function downloadAndInstallApk(
+  apkUrl: string,
+  tagName: string,
+  onProgress: (percent: number) => void
+): Promise<{ status: 'installing' | 'permission_required' | 'web_fallback'; message?: string }> {
+  if (!isNativeAndroid()) {
+    window.open(apkUrl, '_blank', 'noopener,noreferrer');
+    return { status: 'web_fallback' };
+  }
+
+  let listener: PluginListenerHandle | null = null;
+  try {
+    listener = await AppUpdater.addListener('downloadProgress', (data) => {
+      if (typeof data.progress === 'number') {
+        onProgress(data.progress);
+      }
+    });
+
+    const safeTag = tagName.replace(/[^a-zA-Z0-9._-]/g, '');
+    const res = await AppUpdater.downloadAndInstall({
+      url: apkUrl,
+      fileName: `FitDual-${safeTag || 'latest'}.apk`,
+    });
+
+    return { status: res.status };
+  } finally {
+    if (listener) {
+      await listener.remove().catch(() => {});
+    }
+  }
+}
 
 export function compareSemver(a: string, b: string): number {
   const cleanA = a.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -58,12 +106,12 @@ export async function checkLatestRelease(githubRepo: string): Promise<{
 }
 
 export function createPreviewRelease(githubRepo: string): ReleaseInfo {
-  const cleanRepo = githubRepo.trim() || 'your-username/fitdual-app';
+  const cleanRepo = githubRepo.trim() || 'duait94-crypto/fitdual-app';
   return {
     version: '1.1.0',
     tagName: 'v1.1.0',
     releaseNotes:
-      '• AI 음식 분석 정확도 향상 및 모드별 코멘트 개선\n• 푸쉬업 FM 비율 주간 통계 차트 최적화\n• 안드로이드 백그라운드 타이머 진동 안정화',
+      '• 앱 내 즉시 APK 다운로드 및 자동 설치 창 실행 지원\n• AI 음식 분석 정확도 향상 및 모드별 코멘트 개선\n• 갤럭시 하단 조작부 여백 최적화',
     apkUrl: `https://github.com/${cleanRepo}/releases/latest`,
     htmlUrl: `https://github.com/${cleanRepo}/releases/latest`,
     publishedAt: new Date().toISOString(),
