@@ -1,0 +1,111 @@
+export type FitnessMode = 'bulk' | 'diet';
+export type Gender = 'male' | 'female';
+export type RoutineStage = 1 | 2 | 3;
+export type TabId = 'home' | 'calendar' | 'diet' | 'stats' | 'guide';
+export type MealType = 'breakfast' | 'lunch' | 'dinner' | 'snack';
+
+export type CoreExerciseId =
+  | 'squat'
+  | 'pushup'
+  | 'superman_pull'
+  | 'leg_raise'
+  | 'mountain_climber'
+  | 'plank';
+
+export type CardioExerciseId = 'walking' | 'running' | 'cycling' | 'stretching';
+export type ExerciseId = CoreExerciseId | CardioExerciseId;
+
+export interface UserProfile {
+  name: string;
+  mode: FitnessMode;
+  heightCm: number;
+  currentWeightKg: number;
+  targetWeightKg: number;
+  age: number;
+  gender: Gender;
+  stage: RoutineStage;
+  onboarded: boolean;
+}
+
+export interface SupplementItem {
+  id: string;
+  name: string;
+  taken: boolean;
+}
+
+export interface WorkoutEntry {
+  id: string;
+  exerciseId: ExerciseId;
+  sets: number;
+  reps: number; // reps, seconds (plank), or minutes (cardio/stretching)
+  fmReps?: number; // pushup FM reps per set
+  assistReps?: number; // pushup assisted reps per set
+  estimatedBurnKcal: number;
+  timestamp: string;
+}
+
+export interface MealEntry {
+  id: string;
+  mealType: MealType;
+  name: string;
+  calories: number;
+  carbs: number;
+  protein: number;
+  fat: number;
+  aiComment?: string;
+  imageThumb?: string;
+  timestamp: string;
+}
+
+export interface DailyLog {
+  date: string; // YYYY-MM-DD
+  weightKg?: number;
+  waterMl: number;
+  supplements: SupplementItem[];
+  workouts: WorkoutEntry[];
+  meals: MealEntry[];
+}
+
+export interface FavoriteMeal {
+  id: string;
+  name: string;
+  calories: number;
+  carbs: number;
+  protein: number;
+  fat: number;
+  tag: 'bulk' | 'diet' | 'both';
+}
+
+export interface AppSettings {
+  geminiApiKey: string;
+  githubRepo: string;
+  reminderDays: number[]; // 0=Sun..6=Sat
+  reminderTime: string; // HH:mm
+  soundEnabled: boolean;
+}
+
+export interface AppState {
+  profile: UserProfile;
+  logs: Record<string, DailyLog>;
+  favorites: FavoriteMeal[];
+  settings: AppSettings;
+}
+
+export interface NutritionTargets {
+  bmr: number;
+  tdee: number;
+  calories: number;
+  protein: number;
+  carbs: number;
+  fat: number;
+}
+
+export interface ReleaseInfo {
+  version: string;
+  tagName: string;
+  releaseNotes: string;
+  apkUrl: string;
+  htmlUrl: string;
+  publishedAt: string;
+  isPreview?: boolean;
+}

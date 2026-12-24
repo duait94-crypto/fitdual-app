@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">FitDual</string>
+    <string name="title_activity_main">FitDual</string>
+    <string name="package_name">com.fitdual.app</string>
+    <string name="custom_url_scheme">com.fitdual.app</string>
+</resources>
