@@ -1,12 +1,19 @@
 import { createClient, SupabaseClient, User } from '@supabase/supabase-js';
 import { Capacitor } from '@capacitor/core';
-import { AppState } from '../types';
+import { AppState, DailyLog } from '../types';
 
 const CONFIG_STORAGE_KEY = 'fitdual_supabase_config_v1';
 
 export interface SupabaseConfig {
   url: string;
   anonKey: string;
+}
+
+export interface EnabledProviders {
+  google: boolean;
+  kakao: boolean;
+  email: boolean;
+  mailerAutoconfirm: boolean;
 }
 
 export function getSupabaseConfig(): SupabaseConfig {
@@ -65,6 +72,26 @@ export function getSupabaseClient(): SupabaseClient | null {
   return cachedClient;
 }
 
+export async function fetchEnabledProviders(): Promise<EnabledProviders | null> {
+  const cfg = getSupabaseConfig();
+  if (!cfg.url || !cfg.anonKey) return null;
+  try {
+    const res = await fetch(`${cfg.url.replace(/\/+$/, '')}/auth/v1/settings`, {
+      headers: { apikey: cfg.anonKey },
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return {
+      google: Boolean(data?.external?.google),
+      kakao: Boolean(data?.external?.kakao),
+      email: Boolean(data?.external?.email),
+      mailerAutoconfirm: Boolean(data?.mailer_autoconfirm),
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function normalizePhone(raw: string): string {
   return raw.replace(/[^0-9]/g, '');
 }
@@ -76,9 +103,10 @@ export function formatPhoneDisplay(raw: string): string {
   return raw;
 }
 
+// Verified Supabase-compatible synthetic email for zero-SMS phone signup
 function phoneToSyntheticEmail(phone: string): string {
   const digits = normalizePhone(phone);
-  return `${digits}@phone.fitdual.app`;
+  return `u${digits}@fitdual.com`;
 }
 
 export async function signUpWithPhone(phone: string, password: string, nickname: string) {
@@ -107,11 +135,19 @@ export async function signUpWithPhone(phone: string, password: string, nickname:
   });
 
   if (error) {
-    if (error.message.toLowerCase().includes('already registered')) {
+    const lower = error.message.toLowerCase();
+    if (lower.includes('already registered') || lower.includes('already exists')) {
       throw new Error('이미 가입된 휴대폰 번호입니다. 로그인 탭에서 로그인해 주세요.');
     }
-    throw new Error(error.message);
+    throw new Error(`회원가입 오류: ${error.message}`);
   }
+
+  if (!data.session) {
+    throw new Error(
+      '계정이 생성되었으나 Supabase 대시보드에서 [Authentication → Providers → Email → Confirm email]이 켜져 있어 즉시 로그인이 차단되었습니다. 해당 옵션을 OFF로 꺼주세요.'
+    );
+  }
+
   return data.user;
 }
 
@@ -131,6 +167,12 @@ export async function signInWithPhone(phone: string, password: string) {
   });
 
   if (error) {
+    const lower = error.message.toLowerCase();
+    if (lower.includes('email not confirmed')) {
+      throw new Error(
+        'Supabase 대시보드에서 [Authentication → Providers → Email → Confirm email]이 켜져 있어 로그인이 보류되었습니다. 해당 옵션을 OFF로 끈 뒤 다시 시도해 주세요.'
+      );
+    }
     throw new Error('휴대폰 번호 또는 비밀번호가 올바르지 않습니다.');
   }
   return data.user;
@@ -139,6 +181,16 @@ export async function signInWithPhone(phone: string, password: string) {
 export async function signInWithSocial(provider: 'google' | 'kakao') {
   const client = getSupabaseClient();
   if (!client) throw new Error('클라우드 서버(Supabase)가 아직 연결되지 않았습니다. 설정에서 연결해 주세요.');
+
+  const label = provider === 'kakao' ? '카카오톡' : 'Google';
+  const enabled = await fetchEnabledProviders();
+  if (enabled && !enabled[provider]) {
+    throw new Error(
+      `${label} 로그인이 Supabase 대시보드에서 아직 활성화되지 않았습니다. 지금 바로 '휴대폰 간편 회원가입'을 이용하시거나, Supabase [Auth → Providers → ${
+        provider === 'kakao' ? 'Kakao' : 'Google'
+      }]에서 키를 등록해 주세요.`
+    );
+  }
 
   const redirectTo = Capacitor.isNativePlatform()
     ? 'com.fitdual.app://auth-callback'
@@ -153,7 +205,13 @@ export async function signInWithSocial(provider: 'google' | 'kakao') {
   });
 
   if (error) {
-    throw new Error(`${provider === 'kakao' ? '카카오' : '구글'} 로그인 오류: ${error.message}`);
+    const lower = error.message.toLowerCase();
+    if (lower.includes('not enabled') || lower.includes('unsupported provider')) {
+      throw new Error(
+        `${label} 로그인이 Supabase에서 아직 활성화되지 않았습니다. Supabase [Auth → Providers]에서 ${label}을 켜거나 아래 '휴대폰 간편 회원가입'을 이용해 주세요.`
+      );
+    }
+    throw new Error(`${label} 로그인 오류: ${error.message}`);
   }
 }
 
@@ -163,7 +221,6 @@ export async function handleOAuthDeepLink(urlStr: string): Promise<User | null> 
 
   try {
     const parsed = new URL(urlStr);
-    // Implicit flow (#access_token=...&refresh_token=...)
     const hashParams = new URLSearchParams(parsed.hash.replace(/^#/, ''));
     const accessToken = hashParams.get('access_token');
     const refreshToken = hashParams.get('refresh_token');
@@ -175,7 +232,6 @@ export async function handleOAuthDeepLink(urlStr: string): Promise<User | null> 
       if (!error) return data.user;
     }
 
-    // PKCE flow (?code=...)
     const code = parsed.searchParams.get('code');
     if (code) {
       const { data, error } = await client.auth.exchangeCodeForSession(code);
@@ -200,10 +256,54 @@ export function getUserDisplayLabel(user: User): string {
   if (name && phone) return `${name} (${phone})`;
   if (name) return String(name);
   if (phone) return String(phone);
-  if (user.email?.endsWith('@phone.fitdual.app')) {
-    return formatPhoneDisplay(user.email.replace('@phone.fitdual.app', ''));
+  if (user.email?.endsWith('@fitdual.com')) {
+    return formatPhoneDisplay(user.email.replace(/^u/, '').replace('@fitdual.com', ''));
   }
   return user.email || '로그인 회원';
+}
+
+export function hasGuestData(state: AppState): boolean {
+  const hasLogs = Object.values(state.logs).some(
+    (l) => l.workouts.length > 0 || l.meals.length > 0 || l.weightKg !== undefined || l.waterMl > 0
+  );
+  return state.profile.onboarded || hasLogs || Boolean(state.settings.geminiApiKey);
+}
+
+export function mergeGuestAndCloudState(guest: AppState, cloud: AppState): AppState {
+  const mergedLogs: Record<string, DailyLog> = { ...cloud.logs };
+
+  for (const [dateKey, gLog] of Object.entries(guest.logs)) {
+    const cLog = mergedLogs[dateKey];
+    if (!cLog) {
+      mergedLogs[dateKey] = gLog;
+    } else {
+      const workoutIds = new Set(cLog.workouts.map((w) => w.id));
+      const mealIds = new Set(cLog.meals.map((m) => m.id));
+      mergedLogs[dateKey] = {
+        ...cLog,
+        weightKg: cLog.weightKg ?? gLog.weightKg,
+        waterMl: Math.max(cLog.waterMl, gLog.waterMl),
+        health: cLog.health ?? gLog.health,
+        mood: cLog.mood ?? gLog.mood,
+        memo: cLog.memo || gLog.memo,
+        workouts: [...cLog.workouts, ...gLog.workouts.filter((w) => !workoutIds.has(w.id))],
+        meals: [...cLog.meals, ...gLog.meals.filter((m) => !mealIds.has(m.id))],
+      };
+    }
+  }
+
+  const favIds = new Set(cloud.favorites.map((f) => f.id));
+  return {
+    ...cloud,
+    profile: cloud.profile.onboarded ? cloud.profile : guest.profile,
+    logs: mergedLogs,
+    favorites: [...cloud.favorites, ...guest.favorites.filter((f) => !favIds.has(f.id))],
+    settings: {
+      ...cloud.settings,
+      geminiApiKey: cloud.settings.geminiApiKey || guest.settings.geminiApiKey,
+    },
+    fasting: cloud.fasting ?? guest.fasting,
+  };
 }
 
 export async function loadCloudState(userId: string): Promise<{ appState: AppState; updatedAt: string } | null> {
@@ -232,7 +332,7 @@ export async function saveCloudState(user: User, state: AppState): Promise<{ ok:
     {
       user_id: user.id,
       display_name: state.profile.name || meta.full_name || meta.name || '회원',
-      phone: meta.phone || (user.email?.endsWith('@phone.fitdual.app') ? user.email.split('@')[0] : null),
+      phone: meta.phone || (user.email?.endsWith('@fitdual.com') ? user.email.replace(/^u/, '').split('@')[0] : null),
       app_state: state,
       updated_at: new Date().toISOString(),
     },

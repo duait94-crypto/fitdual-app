@@ -54,7 +54,9 @@ import { AuthModal } from './components/AuthModal';
 import {
   getSupabaseClient,
   handleOAuthDeepLink,
+  hasGuestData,
   loadCloudState,
+  mergeGuestAndCloudState,
   saveCloudState,
   signOutAccount,
 } from './utils/supabase';
@@ -86,11 +88,41 @@ export const App: React.FC = () => {
   const [availableUpdate, setAvailableUpdate] = useState<ReleaseInfo | null>(null);
   const cloudSyncTimer = useRef<number | null>(null);
   const skipNextCloudSave = useRef(false);
+  const stateRef = useRef<AppState>(state);
+  stateRef.current = state;
 
   const todayKey = formatDateKey(new Date());
 
+  // Reconcile local guest data & cloud data on login
+  const syncAfterLogin = async (user: User, importGuestData: boolean) => {
+    const localSnapshot = stateRef.current;
+    const cloud = await loadCloudState(user.id);
+
+    if (cloud?.appState?.profile) {
+      if (importGuestData && hasGuestData(localSnapshot)) {
+        const merged = mergeGuestAndCloudState(localSnapshot, cloud.appState);
+        skipNextCloudSave.current = true;
+        setState(merged);
+        const res = await saveCloudState(user, merged);
+        if (res.ok) {
+          setLastCloudSync(new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }));
+        }
+      } else {
+        skipNextCloudSave.current = true;
+        setState(cloud.appState);
+        setLastCloudSync(new Date(cloud.updatedAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }));
+      }
+    } else if (importGuestData && hasGuestData(localSnapshot)) {
+      // First login on a brand-new account: upload existing guest data immediately
+      const res = await saveCloudState(user, localSnapshot);
+      if (res.ok) {
+        setLastCloudSync(new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }));
+      }
+    }
+  };
+
   // Initialize Supabase session, Auth listener, and Android OAuth Deep Link handler
-  const refreshAuthSession = async () => {
+  const refreshAuthSession = async (importGuestData = true) => {
     const client = getSupabaseClient();
     if (!client) {
       setAuthUser(null);
@@ -100,17 +132,12 @@ export const App: React.FC = () => {
     const user = data.user ?? null;
     setAuthUser(user);
     if (user) {
-      const cloud = await loadCloudState(user.id);
-      if (cloud?.appState?.profile) {
-        skipNextCloudSave.current = true;
-        setState(cloud.appState);
-        setLastCloudSync(new Date(cloud.updatedAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }));
-      }
+      await syncAfterLogin(user, importGuestData);
     }
   };
 
   useEffect(() => {
-    refreshAuthSession();
+    refreshAuthSession(true);
 
     const client = getSupabaseClient();
     const authSub = client?.auth.onAuthStateChange(async (event, session) => {
@@ -118,12 +145,7 @@ export const App: React.FC = () => {
       setAuthUser(user);
       if ((event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') && user) {
         setShowAuth(false);
-        const cloud = await loadCloudState(user.id);
-        if (cloud?.appState?.profile) {
-          skipNextCloudSave.current = true;
-          setState(cloud.appState);
-          setLastCloudSync(new Date(cloud.updatedAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }));
-        }
+        await syncAfterLogin(user, true);
       }
     });
 
@@ -133,11 +155,7 @@ export const App: React.FC = () => {
         if (user) {
           setAuthUser(user);
           setShowAuth(false);
-          const cloud = await loadCloudState(user.id);
-          if (cloud?.appState?.profile) {
-            skipNextCloudSave.current = true;
-            setState(cloud.appState);
-          }
+          await syncAfterLogin(user, true);
         }
       }
     });
@@ -643,9 +661,10 @@ export const App: React.FC = () => {
       {showAuth && (
         <AuthModal
           mode={state.profile.mode}
+          hasLocalGuestData={hasGuestData(state)}
           onClose={() => setShowAuth(false)}
-          onAuthSuccess={async () => {
-            await refreshAuthSession();
+          onAuthSuccess={async (importGuestData) => {
+            await refreshAuthSession(importGuestData);
             setShowAuth(false);
           }}
         />

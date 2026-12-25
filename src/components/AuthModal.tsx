@@ -1,7 +1,21 @@
-import React, { useState } from 'react';
-import { X, Phone, Lock, User as UserIcon, Cloud, Loader2, AlertCircle, CheckCircle2, Settings2 } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import {
+  X,
+  Phone,
+  Lock,
+  User as UserIcon,
+  Cloud,
+  Loader2,
+  AlertCircle,
+  CheckCircle2,
+  Settings2,
+  Eye,
+  EyeOff,
+} from 'lucide-react';
 import { FitnessMode } from '../types';
 import {
+  EnabledProviders,
+  fetchEnabledProviders,
   formatPhoneDisplay,
   getSupabaseClient,
   getSupabaseConfig,
@@ -13,24 +27,31 @@ import {
 
 interface Props {
   mode: FitnessMode;
+  hasLocalGuestData: boolean;
   onClose: () => void;
-  onAuthSuccess: () => void;
+  onAuthSuccess: (importGuestData: boolean) => void;
 }
 
-export const AuthModal: React.FC<Props> = ({ mode, onClose, onAuthSuccess }) => {
+export const AuthModal: React.FC<Props> = ({ mode, hasLocalGuestData, onClose, onAuthSuccess }) => {
   const [tab, setTab] = useState<'login' | 'signup'>('login');
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [nickname, setNickname] = useState('');
+  const [importGuest, setImportGuest] = useState(true);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [infoMsg, setInfoMsg] = useState('');
+  const [providers, setProviders] = useState<EnabledProviders | null>(null);
 
-  // Optional inline Supabase config panel (if env vars not baked yet)
   const initialCfg = getSupabaseConfig();
   const [showServerCfg, setShowServerCfg] = useState(!getSupabaseClient());
   const [sbUrl, setSbUrl] = useState(initialCfg.url);
   const [sbKey, setSbKey] = useState(initialCfg.anonKey);
+
+  useEffect(() => {
+    fetchEnabledProviders().then((p) => setProviders(p));
+  }, [showServerCfg]);
 
   const handleSaveServerCfg = () => {
     saveSupabaseConfig({ url: sbUrl, anonKey: sbKey });
@@ -39,7 +60,7 @@ export const AuthModal: React.FC<Props> = ({ mode, onClose, onAuthSuccess }) => 
       setErrorMsg('');
       setInfoMsg('클라우드 서버(Supabase)가 연결되었습니다! 이제 로그인/가입할 수 있습니다.');
     } else {
-      setErrorMsg('Supabase URL과 Anon Key를 모두 입력해 주세요.');
+      setErrorMsg('Supabase URL과 Anon/Publishable Key를 모두 입력해 주세요.');
     }
   };
 
@@ -51,12 +72,12 @@ export const AuthModal: React.FC<Props> = ({ mode, onClose, onAuthSuccess }) => 
     try {
       if (tab === 'signup') {
         await signUpWithPhone(phone, password, nickname);
-        setInfoMsg('회원가입 완료! 계정에 기록이 자동 저장됩니다.');
+        setInfoMsg('회원가입 완료! 게스트 데이터를 계정에 저장합니다.');
       } else {
         await signInWithPhone(phone, password);
-        setInfoMsg('로그인 성공! 클라우드 기록을 불러옵니다.');
+        setInfoMsg('로그인 성공! 데이터를 동기화합니다.');
       }
-      onAuthSuccess();
+      onAuthSuccess(importGuest);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : '로그인 처리 중 오류가 발생했습니다.');
     } finally {
@@ -103,15 +124,9 @@ export const AuthModal: React.FC<Props> = ({ mode, onClose, onAuthSuccess }) => 
         </div>
 
         <div className="overflow-y-auto p-4 space-y-4 text-xs">
-          {/* Server config notice if not yet connected */}
           {showServerCfg && (
             <div className="rounded-2xl bg-zinc-950 border border-amber-500/40 p-3 space-y-2">
-              <div className="font-bold text-amber-300 text-[11px]">
-                Supabase 클라우드 연결 설정 (최초 1회)
-              </div>
-              <p className="text-[11px] text-zinc-400 leading-relaxed">
-                무료 Supabase 프로젝트의 URL과 Anon Key를 입력하거나, GitHub Secrets에 등록해 빌드하면 모든 회원이 자동 연결됩니다.
-              </p>
+              <div className="font-bold text-amber-300 text-[11px]">Supabase 클라우드 연결 설정</div>
               <input
                 type="text"
                 value={sbUrl}
@@ -123,7 +138,7 @@ export const AuthModal: React.FC<Props> = ({ mode, onClose, onAuthSuccess }) => 
                 type="password"
                 value={sbKey}
                 onChange={(e) => setSbKey(e.target.value)}
-                placeholder="Supabase Anon Public Key (eyJ...)"
+                placeholder="Supabase Publishable / Anon Key"
                 className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-2.5 py-2 text-xs"
               />
               <button
@@ -137,7 +152,7 @@ export const AuthModal: React.FC<Props> = ({ mode, onClose, onAuthSuccess }) => 
           )}
 
           {errorMsg && (
-            <div className="rounded-xl bg-red-500/15 border border-red-500/40 p-2.5 text-red-300 flex items-start gap-2">
+            <div className="rounded-xl bg-red-500/15 border border-red-500/40 p-2.5 text-red-300 flex items-start gap-2 leading-relaxed">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <span>{errorMsg}</span>
             </div>
@@ -148,6 +163,26 @@ export const AuthModal: React.FC<Props> = ({ mode, onClose, onAuthSuccess }) => 
               <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
               <span>{infoMsg}</span>
             </div>
+          )}
+
+          {/* Guest Data Import Option */}
+          {hasLocalGuestData && (
+            <label className="flex items-start gap-2.5 rounded-xl bg-sky-500/10 border border-sky-500/30 p-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={importGuest}
+                onChange={(e) => setImportGuest(e.target.checked)}
+                className="mt-0.5 accent-sky-400"
+              />
+              <div>
+                <div className="font-bold text-sky-300 text-[11px]">
+                  현재 기기의 게스트 기록(프로필·식단·운동·API키) 가져오기
+                </div>
+                <div className="text-[10px] text-zinc-400 mt-0.5">
+                  체크해 두면 로그인·가입 직후 기존 게스트 데이터를 내 계정에 안전하게 합쳐 저장합니다.
+                </div>
+              </div>
+            </label>
           )}
 
           {/* Social Login Buttons (Kakao + Google) */}
@@ -162,6 +197,9 @@ export const AuthModal: React.FC<Props> = ({ mode, onClose, onAuthSuccess }) => 
                 <path d="M12 3C6.48 3 2 6.58 2 11c0 2.83 1.87 5.31 4.68 6.72-.15.56-.97 3.63-1.01 3.87 0 0-.02.17.09.24.11.06.24.01.24.01.32-.04 3.7-2.44 4.28-2.85.56.08 1.14.12 1.72.12 5.52 0 10-3.58 10-8.11C22 6.58 17.52 3 12 3z" />
               </svg>
               카카오톡으로 3초 시작하기
+              {providers && !providers.kakao && (
+                <span className="text-[10px] px-1.5 py-0.5 rounded bg-black/15 font-semibold">키 설정 필요</span>
+              )}
             </button>
 
             <button
@@ -177,6 +215,9 @@ export const AuthModal: React.FC<Props> = ({ mode, onClose, onAuthSuccess }) => 
                 <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" />
               </svg>
               Google 계정으로 시작하기
+              {providers && !providers.google && (
+                <span className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-200 text-zinc-600 font-semibold">키 설정 필요</span>
+              )}
             </button>
           </div>
 
@@ -241,17 +282,27 @@ export const AuthModal: React.FC<Props> = ({ mode, onClose, onAuthSuccess }) => 
               />
             </div>
 
+            {/* Password input with Eye / EyeOff blind toggle */}
             <div className="relative">
               <Lock className="w-4 h-4 text-zinc-500 absolute left-3 top-2.5" />
               <input
-                type="password"
+                type={showPassword ? 'text' : 'password'}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="비밀번호 (6자리 이상)"
                 required
                 minLength={6}
-                className="w-full rounded-xl bg-zinc-950 border border-zinc-800 pl-9 pr-3 py-2.5 text-xs"
+                className="w-full rounded-xl bg-zinc-950 border border-zinc-800 pl-9 pr-10 py-2.5 text-xs"
               />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                className="absolute right-2.5 top-2 p-1 text-zinc-400 hover:text-zinc-200"
+                aria-label={showPassword ? '비밀번호 숨기기' : '비밀번호 보기'}
+                title={showPassword ? '비밀번호 숨기기' : '비밀번호 보기'}
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
             </div>
 
             <button
