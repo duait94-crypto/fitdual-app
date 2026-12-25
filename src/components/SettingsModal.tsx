@@ -153,11 +153,25 @@ export const SettingsModal: React.FC<Props> = ({
             </div>
 
             {authUser ? (
-              <div className="space-y-2">
-                <div className="text-zinc-200 font-semibold">{getUserDisplayLabel(authUser)}</div>
-                {lastCloudSync && (
-                  <div className="text-[10px] text-zinc-500">마지막 클라우드 저장: {lastCloudSync}</div>
-                )}
+              <div className="space-y-2.5">
+                <div className="rounded-xl bg-zinc-900 border border-zinc-800 p-2.5 space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-zinc-100 font-bold text-xs truncate">{getUserDisplayLabel(authUser)}</span>
+                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 font-semibold shrink-0">
+                      {authUser.app_metadata?.provider === 'kakao'
+                        ? '카카오 로그인'
+                        : authUser.app_metadata?.provider === 'google'
+                        ? '구글 로그인'
+                        : '휴대폰 로그인'}
+                    </span>
+                  </div>
+                  {authUser.email && !authUser.email.endsWith('@fitdual.com') && (
+                    <div className="text-[11px] text-zinc-400 truncate">{authUser.email}</div>
+                  )}
+                  <div className="text-[10px] text-zinc-500">
+                    {lastCloudSync ? `마지막 클라우드 저장: ${lastCloudSync}` : '자동 클라우드 동기화 활성화됨'}
+                  </div>
+                </div>
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
@@ -175,7 +189,7 @@ export const SettingsModal: React.FC<Props> = ({
                       onSignOut();
                       setStatusMsg('로그아웃되었습니다.');
                     }}
-                    className="py-2 rounded-xl bg-zinc-800 text-zinc-300 font-semibold flex items-center justify-center gap-1"
+                    className="py-2 rounded-xl bg-red-500/15 border border-red-500/35 text-red-300 font-bold flex items-center justify-center gap-1"
                   >
                     <LogOut className="w-3.5 h-3.5" /> 로그아웃
                   </button>

@@ -459,14 +459,14 @@ export const App: React.FC = () => {
             </button>
           )}
           <button
-            onClick={() => setShowAuth(true)}
+            onClick={() => (authUser ? setShowSettings(true) : setShowAuth(true))}
             className={`p-2 rounded-xl border ${
               authUser
                 ? 'bg-sky-500/15 border-sky-500/35 text-sky-300'
                 : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white'
             }`}
-            aria-label="계정 로그인"
-            title={authUser ? '클라우드 연결됨' : '로그인 / 회원가입'}
+            aria-label={authUser ? '내 계정 정보' : '계정 로그인'}
+            title={authUser ? '내 계정 정보 · 설정' : '로그인 / 회원가입'}
           >
             {authUser ? <Cloud className="w-4 h-4" /> : <UserCircle2 className="w-4 h-4" />}
           </button>
@@ -658,7 +658,7 @@ export const App: React.FC = () => {
         />
       )}
 
-      {showAuth && (
+      {showAuth && !authUser && (
         <AuthModal
           mode={state.profile.mode}
           hasLocalGuestData={hasGuestData(state)}
