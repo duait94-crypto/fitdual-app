@@ -293,6 +293,10 @@ export function mergeGuestAndCloudState(guest: AppState, cloud: AppState): AppSt
   }
 
   const favIds = new Set(cloud.favorites.map((f) => f.id));
+  const cloudLearn = cloud.aiLearning ?? [];
+  const guestLearn = guest.aiLearning ?? [];
+  const learnIds = new Set(cloudLearn.map((l) => l.id));
+
   return {
     ...cloud,
     profile: cloud.profile.onboarded ? cloud.profile : guest.profile,
@@ -303,6 +307,11 @@ export function mergeGuestAndCloudState(guest: AppState, cloud: AppState): AppSt
       geminiApiKey: cloud.settings.geminiApiKey || guest.settings.geminiApiKey,
     },
     fasting: cloud.fasting ?? guest.fasting,
+    supplementTemplates:
+      cloud.supplementTemplates && cloud.supplementTemplates.length > 0
+        ? cloud.supplementTemplates
+        : guest.supplementTemplates,
+    aiLearning: [...cloudLearn, ...guestLearn.filter((l) => !learnIds.has(l.id))].slice(0, 50),
   };
 }
 

@@ -36,28 +36,55 @@ export function calculateNutritionTargets(profile: UserProfile): NutritionTarget
   }
 }
 
-export function getDefaultSupplements(mode: FitnessMode): SupplementItem[] {
+export function getDefaultSupplements(mode: FitnessMode, templates?: import('../types').SupplementTemplate[]): SupplementItem[] {
+  if (templates && templates.length > 0) {
+    return templates.map((t) => ({
+      id: t.id,
+      name: t.dosage ? `${t.name} (${t.dosage})` : t.name,
+      dosage: t.dosage,
+      timing: t.timing,
+      category: t.category,
+      taken: false,
+    }));
+  }
   if (mode === 'bulk') {
     return [
-      { id: 'creatine', name: '크레아틴 5g', taken: false },
-      { id: 'whey', name: '유청 단백질', taken: false },
-      { id: 'multivitamin', name: '종합비타민', taken: false },
-      { id: 'omega3', name: '오메가3', taken: false },
+      { id: 'creatine', name: '크레아틴 (5g)', dosage: '5g', timing: '운동전후', category: '영양제', taken: false },
+      { id: 'whey', name: '유청 단백질 (1스쿱)', dosage: '1스쿱', timing: '운동전후', category: '영양제', taken: false },
+      { id: 'multivitamin', name: '종합비타민 (1정)', dosage: '1정', timing: '아침', category: '영양제', taken: false },
+      { id: 'omega3', name: '오메가3 (1000mg)', dosage: '1000mg', timing: '저녁', category: '영양제', taken: false },
     ];
   }
   return [
-    { id: 'multivitamin', name: '종합비타민', taken: false },
-    { id: 'omega3', name: '오메가3', taken: false },
-    { id: 'probiotics', name: '유산균', taken: false },
-    { id: 'magnesium', name: '마그네슘', taken: false },
+    { id: 'multivitamin', name: '종합비타민 (1정)', dosage: '1정', timing: '아침', category: '영양제', taken: false },
+    { id: 'omega3', name: '오메가3 (1000mg)', dosage: '1000mg', timing: '저녁', category: '영양제', taken: false },
+    { id: 'probiotics', name: '유산균 (1포)', dosage: '1포', timing: '아침', category: '영양제', taken: false },
+    { id: 'magnesium', name: '마그네슘 (400mg)', dosage: '400mg', timing: '취침전', category: '영양제', taken: false },
   ];
 }
 
-export function createEmptyDailyLog(date: string, mode: FitnessMode): DailyLog {
+export function getDefaultSupplementTemplates(mode: FitnessMode): import('../types').SupplementTemplate[] {
+  if (mode === 'bulk') {
+    return [
+      { id: 'creatine', name: '크레아틴', dosage: '5g', timing: '운동전후', category: '영양제' },
+      { id: 'whey', name: '유청 단백질', dosage: '1스쿱', timing: '운동전후', category: '영양제' },
+      { id: 'multivitamin', name: '종합비타민', dosage: '1정', timing: '아침', category: '영양제' },
+      { id: 'omega3', name: '오메가3', dosage: '1000mg', timing: '저녁', category: '영양제' },
+    ];
+  }
+  return [
+    { id: 'multivitamin', name: '종합비타민', dosage: '1정', timing: '아침', category: '영양제' },
+    { id: 'omega3', name: '오메가3', dosage: '1000mg', timing: '저녁', category: '영양제' },
+    { id: 'probiotics', name: '유산균', dosage: '1포', timing: '아침', category: '영양제' },
+    { id: 'magnesium', name: '마그네슘', dosage: '400mg', timing: '취침전', category: '영양제' },
+  ];
+}
+
+export function createEmptyDailyLog(date: string, mode: FitnessMode, templates?: import('../types').SupplementTemplate[]): DailyLog {
   return {
     date,
     waterMl: 0,
-    supplements: getDefaultSupplements(mode),
+    supplements: getDefaultSupplements(mode, templates),
     workouts: [],
     meals: [],
   };

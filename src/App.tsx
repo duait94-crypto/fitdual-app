@@ -15,6 +15,7 @@ import {
 import { App as CapApp } from '@capacitor/app';
 import type { User } from '@supabase/supabase-js';
 import {
+  AiLearningEntry,
   AppSettings,
   AppState,
   CoreExerciseId,
@@ -26,6 +27,7 @@ import {
   MealEntry,
   ReleaseInfo,
   RoutineStage,
+  SupplementTemplate,
   TabId,
   UserProfile,
   WorkoutEntry,
@@ -37,6 +39,7 @@ import {
   estimateWorkoutBurn,
   formatDateKey,
   getDefaultSupplements,
+  getDefaultSupplementTemplates,
 } from './utils/calculations';
 import { createInitialState, generateSampleState } from './utils/sampleData';
 import { getModeTheme } from './utils/theme';
@@ -49,6 +52,8 @@ import { DietTab } from './components/DietTab';
 import { StatsTab } from './components/StatsTab';
 import { GuideTab } from './components/GuideTab';
 import { SettingsModal } from './components/SettingsModal';
+import { AccountModal } from './components/AccountModal';
+import { SupplementModal } from './components/SupplementModal';
 import { UpdateModal } from './components/UpdateModal';
 import { AuthModal } from './components/AuthModal';
 import {
@@ -81,6 +86,8 @@ export const App: React.FC = () => {
   const [dietDate, setDietDate] = useState<string>(() => formatDateKey(new Date()));
   const [guideExerciseId, setGuideExerciseId] = useState<CoreExerciseId>('squat');
   const [showSettings, setShowSettings] = useState(false);
+  const [showAccount, setShowAccount] = useState(false);
+  const [showSupplements, setShowSupplements] = useState(false);
   const [showAuth, setShowAuth] = useState(false);
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [lastCloudSync, setLastCloudSync] = useState<string | undefined>(undefined);
@@ -213,25 +220,72 @@ export const App: React.FC = () => {
   const theme = getModeTheme(state.profile.mode);
   const targets = useMemo(() => calculateNutritionTargets(state.profile), [state.profile]);
 
+  const supplementTemplates = useMemo(
+    () => state.supplementTemplates ?? getDefaultSupplementTemplates(state.profile.mode),
+    [state.supplementTemplates, state.profile.mode]
+  );
+
   const todayLog: DailyLog = useMemo(() => {
-    return state.logs[todayKey] ?? createEmptyDailyLog(todayKey, state.profile.mode);
-  }, [state.logs, todayKey, state.profile.mode]);
+    return state.logs[todayKey] ?? createEmptyDailyLog(todayKey, state.profile.mode, supplementTemplates);
+  }, [state.logs, todayKey, state.profile.mode, supplementTemplates]);
 
   const dietDayLog: DailyLog = useMemo(() => {
-    return state.logs[dietDate] ?? createEmptyDailyLog(dietDate, state.profile.mode);
-  }, [state.logs, dietDate, state.profile.mode]);
+    return state.logs[dietDate] ?? createEmptyDailyLog(dietDate, state.profile.mode, supplementTemplates);
+  }, [state.logs, dietDate, state.profile.mode, supplementTemplates]);
 
   const fastingState: FastingState = state.fasting ?? { active: false, targetHours: 16 };
+  const aiLearningList: AiLearningEntry[] = state.aiLearning ?? [];
 
   const mutateLog = (dateKey: string, updater: (log: DailyLog) => DailyLog) => {
     setState((prev) => {
-      const existing = prev.logs[dateKey] ?? createEmptyDailyLog(dateKey, prev.profile.mode);
+      const tmpl = prev.supplementTemplates ?? getDefaultSupplementTemplates(prev.profile.mode);
+      const existing = prev.logs[dateKey] ?? createEmptyDailyLog(dateKey, prev.profile.mode, tmpl);
       return {
         ...prev,
         logs: {
           ...prev.logs,
           [dateKey]: updater(existing),
         },
+      };
+    });
+  };
+
+  const handleSaveSupplementTemplates = (nextTemplates: SupplementTemplate[]) => {
+    setState((prev) => {
+      const existingToday = prev.logs[todayKey] ?? createEmptyDailyLog(todayKey, prev.profile.mode, nextTemplates);
+      const takenMap = new Map(existingToday.supplements.map((s) => [s.id, s.taken]));
+      const syncedTodaySupps = nextTemplates.map((t) => ({
+        id: t.id,
+        name: t.dosage ? `${t.name} (${t.dosage})` : t.name,
+        dosage: t.dosage,
+        timing: t.timing,
+        category: t.category,
+        taken: takenMap.get(t.id) ?? false,
+      }));
+      return {
+        ...prev,
+        supplementTemplates: nextTemplates,
+        logs: {
+          ...prev.logs,
+          [todayKey]: {
+            ...existingToday,
+            supplements: syncedTodaySupps,
+          },
+        },
+      };
+    });
+  };
+
+  const handleRecordAiLearning = (entry: Omit<AiLearningEntry, 'id' | 'createdAt'>) => {
+    setState((prev) => {
+      const next: AiLearningEntry = {
+        ...entry,
+        id: `ai-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        createdAt: new Date().toISOString(),
+      };
+      return {
+        ...prev,
+        aiLearning: [next, ...(prev.aiLearning ?? [])].slice(0, 50),
       };
     });
   };
@@ -459,14 +513,14 @@ export const App: React.FC = () => {
             </button>
           )}
           <button
-            onClick={() => (authUser ? setShowSettings(true) : setShowAuth(true))}
+            onClick={() => (authUser ? setShowAccount(true) : setShowAuth(true))}
             className={`p-2 rounded-xl border ${
               authUser
                 ? 'bg-sky-500/15 border-sky-500/35 text-sky-300'
                 : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white'
             }`}
-            aria-label={authUser ? '내 계정 정보' : '계정 로그인'}
-            title={authUser ? '내 계정 정보 · 설정' : '로그인 / 회원가입'}
+            aria-label={authUser ? '로그인 · 계정 관리' : '계정 로그인'}
+            title={authUser ? '로그인 · 계정 관리' : '로그인 / 회원가입'}
           >
             {authUser ? <Cloud className="w-4 h-4" /> : <UserCircle2 className="w-4 h-4" />}
           </button>
@@ -509,6 +563,7 @@ export const App: React.FC = () => {
             }}
             onUpdateHealth={handleUpdateHealth}
             onUpdateFasting={handleUpdateFasting}
+            onOpenSupplementManager={() => setShowSupplements(true)}
           />
         )}
 
@@ -540,9 +595,11 @@ export const App: React.FC = () => {
             targets={targets}
             favorites={state.favorites}
             geminiApiKey={state.settings.geminiApiKey}
+            aiLearning={aiLearningList}
             onAddMeal={handleAddMeal}
             onDeleteMeal={handleDeleteMeal}
             onAddFavorite={handleAddFavorite}
+            onRecordAiLearning={handleRecordAiLearning}
             onOpenSettings={() => setShowSettings(true)}
           />
         )}
@@ -623,29 +680,11 @@ export const App: React.FC = () => {
       {showSettings && (
         <SettingsModal
           state={state}
-          authUser={authUser}
-          lastCloudSync={lastCloudSync}
-          onOpenAuth={() => setShowAuth(true)}
-          onSignOut={async () => {
-            await signOutAccount();
-            setAuthUser(null);
-            setLastCloudSync(undefined);
-          }}
-          onSyncCloudNow={async () => {
-            if (!authUser) return '로그인이 필요합니다.';
-            const res = await saveCloudState(authUser, state);
-            if (res.ok) {
-              setLastCloudSync(new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }));
-              return '클라우드에 최신 기록을 저장했습니다.';
-            }
-            return `동기화 실패: ${res.error}`;
-          }}
           onClose={() => setShowSettings(false)}
           onUpdateProfile={handleUpdateProfile}
           onUpdateSettings={handleUpdateSettings}
           onLoadSample={handleLoadSample}
           onResetAll={handleResetAll}
-          onImportJson={handleImportJson}
           onPreviewUpdateModal={() => {
             setShowSettings(false);
             setUpdateRelease(createPreviewRelease(state.settings.githubRepo));
@@ -655,6 +694,39 @@ export const App: React.FC = () => {
             setAvailableUpdate(rel);
             setUpdateRelease(rel);
           }}
+        />
+      )}
+
+      {showAccount && authUser && (
+        <AccountModal
+          state={state}
+          authUser={authUser}
+          lastCloudSync={lastCloudSync}
+          onSyncCloudNow={async () => {
+            const res = await saveCloudState(authUser, state);
+            if (res.ok) {
+              setLastCloudSync(new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }));
+              return '클라우드에 최신 기록을 저장했습니다.';
+            }
+            return `동기화 실패: ${res.error}`;
+          }}
+          onSignOut={async () => {
+            await signOutAccount();
+            setAuthUser(null);
+            setLastCloudSync(undefined);
+          }}
+          onImportJson={handleImportJson}
+          onClose={() => setShowAccount(false)}
+        />
+      )}
+
+      {showSupplements && (
+        <SupplementModal
+          mode={state.profile.mode}
+          templates={supplementTemplates}
+          geminiApiKey={state.settings.geminiApiKey}
+          onSaveTemplates={handleSaveSupplementTemplates}
+          onClose={() => setShowSupplements(false)}
         />
       )}
 

@@ -30,7 +30,40 @@ export interface UserProfile {
 export interface SupplementItem {
   id: string;
   name: string;
+  dosage?: string;
+  timing?: '아침' | '점심' | '저녁' | '운동전후' | '취침전';
+  category?: '영양제' | '복용약';
   taken: boolean;
+}
+
+export interface SupplementTemplate {
+  id: string;
+  name: string;
+  dosage?: string;
+  timing: '아침' | '점심' | '저녁' | '운동전후' | '취침전';
+  category: '영양제' | '복용약';
+}
+
+export interface AnalyzedFoodItem {
+  name: string;
+  portion: string;
+  calories: number;
+  carbs: number;
+  protein: number;
+  fat: number;
+}
+
+export interface AiLearningEntry {
+  id: string;
+  aiName: string;
+  aiCalories: number;
+  userName: string;
+  userCalories: number;
+  userCarbs: number;
+  userProtein: number;
+  userFat: number;
+  deltaKcal: number;
+  createdAt: string;
 }
 
 export interface WorkoutEntry {
@@ -108,6 +141,8 @@ export interface AppState {
   favorites: FavoriteMeal[];
   settings: AppSettings;
   fasting?: FastingState;
+  supplementTemplates?: SupplementTemplate[];
+  aiLearning?: AiLearningEntry[];
 }
 
 export interface NutritionTargets {

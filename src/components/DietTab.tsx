@@ -13,8 +13,20 @@ import {
   PenLine,
   Cookie,
   Calendar,
+  Brain,
+  X,
+  CheckCircle2,
 } from 'lucide-react';
-import { DailyLog, FavoriteMeal, MealEntry, MealType, NutritionTargets, UserProfile } from '../types';
+import {
+  AiLearningEntry,
+  AnalyzedFoodItem,
+  DailyLog,
+  FavoriteMeal,
+  MealEntry,
+  MealType,
+  NutritionTargets,
+  UserProfile,
+} from '../types';
 import { addDays, formatDateKey, sumDailyMeals } from '../utils/calculations';
 import { analyzeFoodWithGemini, resizeImageToBase64 } from '../utils/gemini';
 import { getModeTheme } from '../utils/theme';
@@ -27,9 +39,11 @@ interface Props {
   targets: NutritionTargets;
   favorites: FavoriteMeal[];
   geminiApiKey: string;
+  aiLearning: AiLearningEntry[];
   onAddMeal: (dateKey: string, meal: Omit<MealEntry, 'id' | 'timestamp'>) => void;
   onDeleteMeal: (dateKey: string, mealId: string) => void;
   onAddFavorite: (fav: Omit<FavoriteMeal, 'id'>) => void;
+  onRecordAiLearning: (entry: Omit<AiLearningEntry, 'id' | 'createdAt'>) => void;
   onOpenSettings: () => void;
 }
 
@@ -58,9 +72,11 @@ export const DietTab: React.FC<Props> = ({
   targets,
   favorites,
   geminiApiKey,
+  aiLearning,
   onAddMeal,
   onDeleteMeal,
   onAddFavorite,
+  onRecordAiLearning,
   onOpenSettings,
 }) => {
   const theme = getModeTheme(profile.mode);
@@ -82,10 +98,26 @@ export const DietTab: React.FC<Props> = ({
   const [aiComment, setAiComment] = useState('');
   const [imageThumb, setImageThumb] = useState<string | undefined>(undefined);
 
+  // Detailed recognized items & AI original baseline for personal correction learning
+  const [detectedItems, setDetectedItems] = useState<AnalyzedFoodItem[]>([]);
+  const [aiBaseline, setAiBaseline] = useState<{
+    name: string;
+    calories: number;
+    carbs: number;
+    protein: number;
+    fat: number;
+  } | null>(null);
+  const [learningToast, setLearningToast] = useState('');
+
   const [analyzing, setAnalyzing] = useState(false);
   const [analyzeStatus, setAnalyzeStatus] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [showFavorites, setShowFavorites] = useState(false);
+
+  const avgDeltaKcal =
+    aiLearning.length > 0
+      ? Math.round(aiLearning.slice(0, 15).reduce((acc, e) => acc + e.deltaKcal, 0) / Math.min(aiLearning.length, 15))
+      : 0;
 
   const handleCancelAnalyze = () => {
     abortRef.current?.abort();
@@ -101,16 +133,18 @@ export const DietTab: React.FC<Props> = ({
     abortRef.current = controller;
 
     setErrorMsg('');
+    setLearningToast('');
     setAnalyzing(true);
-    setAnalyzeStatus('사진 압축 중...');
+    setAnalyzeStatus('고화질 사진 압축 중...');
     try {
-      const resized = await resizeImageToBase64(file, 640, 0.72);
+      const resized = await resizeImageToBase64(file, 896, 0.82);
       setImageThumb(resized.dataUrl);
       const result = await analyzeFoodWithGemini(
         geminiApiKey,
         resized.base64,
         resized.mimeType,
         profile.mode,
+        aiLearning,
         (status) => setAnalyzeStatus(status),
         controller.signal
       );
@@ -120,6 +154,14 @@ export const DietTab: React.FC<Props> = ({
       setProtein(String(result.protein));
       setFat(String(result.fat));
       setAiComment(result.aiComment);
+      setDetectedItems(result.items);
+      setAiBaseline({
+        name: result.name,
+        calories: result.calories,
+        carbs: result.carbs,
+        protein: result.protein,
+        fat: result.fat,
+      });
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : '이미지 분석 중 오류가 발생했습니다.');
     } finally {
@@ -129,19 +171,66 @@ export const DietTab: React.FC<Props> = ({
     }
   };
 
+  const removeDetectedItem = (idx: number) => {
+    const next = detectedItems.filter((_, i) => i !== idx);
+    setDetectedItems(next);
+    if (next.length > 0) {
+      setName(next.map((x) => x.name).join(' + '));
+      setCalories(String(next.reduce((a, b) => a + b.calories, 0)));
+      setCarbs(String(next.reduce((a, b) => a + b.carbs, 0)));
+      setProtein(String(next.reduce((a, b) => a + b.protein, 0)));
+      setFat(String(next.reduce((a, b) => a + b.fat, 0)));
+    }
+  };
+
+  const applyPortionMultiplier = (mult: number) => {
+    if (!aiBaseline) return;
+    setCalories(String(Math.round(aiBaseline.calories * mult)));
+    setCarbs(String(Math.round(aiBaseline.carbs * mult)));
+    setProtein(String(Math.round(aiBaseline.protein * mult)));
+    setFat(String(Math.round(aiBaseline.fat * mult)));
+  };
+
   const handleSaveMeal = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
+
+    const finalCal = Math.max(0, Number(calories) || 0);
+    const finalCarbs = Math.max(0, Number(carbs) || 0);
+    const finalProtein = Math.max(0, Number(protein) || 0);
+    const finalFat = Math.max(0, Number(fat) || 0);
+
     onAddMeal(selectedDate, {
       mealType,
       name: name.trim(),
-      calories: Math.max(0, Number(calories) || 0),
-      carbs: Math.max(0, Number(carbs) || 0),
-      protein: Math.max(0, Number(protein) || 0),
-      fat: Math.max(0, Number(fat) || 0),
+      calories: finalCal,
+      carbs: finalCarbs,
+      protein: finalProtein,
+      fat: finalFat,
       aiComment: aiComment.trim() || undefined,
       imageThumb,
     });
+
+    // Save personal AI learning feedback if this meal came from AI photo recognition
+    if (aiBaseline) {
+      onRecordAiLearning({
+        aiName: aiBaseline.name,
+        aiCalories: aiBaseline.calories,
+        userName: name.trim(),
+        userCalories: finalCal,
+        userCarbs: finalCarbs,
+        userProtein: finalProtein,
+        userFat: finalFat,
+        deltaKcal: finalCal - aiBaseline.calories,
+      });
+      const edited = finalCal !== aiBaseline.calories || name.trim() !== aiBaseline.name;
+      setLearningToast(
+        edited
+          ? `수정하신 기준(${finalCal}kcal)이 AI 개인 학습에 반영되었습니다! 다음 분석부터 오차가 줄어듭니다.`
+          : '확정된 식단 데이터가 AI 개인 학습에 누적되었습니다.'
+      );
+    }
+
     setName('');
     setCalories('');
     setCarbs('');
@@ -149,6 +238,8 @@ export const DietTab: React.FC<Props> = ({
     setFat('');
     setAiComment('');
     setImageThumb(undefined);
+    setDetectedItems([]);
+    setAiBaseline(null);
   };
 
   const handleSaveAsFavorite = () => {
@@ -171,6 +262,8 @@ export const DietTab: React.FC<Props> = ({
     setFat(String(fav.fat));
     setAiComment('');
     setImageThumb(undefined);
+    setDetectedItems([]);
+    setAiBaseline(null);
     setShowFavorites(false);
     setInputMode('manual');
   };
@@ -276,7 +369,7 @@ export const DietTab: React.FC<Props> = ({
                   : 'text-zinc-400'
               }`}
             >
-              <Sparkles className="w-3.5 h-3.5" /> AI 사진 분석
+              <Sparkles className="w-3.5 h-3.5" /> AI 사진 정밀 분석
             </button>
             <button
               type="button"
@@ -302,7 +395,27 @@ export const DietTab: React.FC<Props> = ({
           </button>
         </div>
 
-        {/* Meal Type Selector (Breakfast/Lunch/Dinner/Snack) */}
+        {/* Personal AI Learning Status Banner */}
+        <div className="flex items-center justify-between rounded-xl bg-purple-500/10 border border-purple-500/25 px-3 py-1.5 text-[11px] text-purple-300">
+          <span className="flex items-center gap-1.5 font-semibold">
+            <Brain className="w-3.5 h-3.5" />
+            AI 개인 학습 {aiLearning.length}건 누적
+          </span>
+          <span className="text-[10px] text-purple-200/80">
+            {aiLearning.length > 0
+              ? `평균 보정 ${avgDeltaKcal >= 0 ? '+' : ''}${avgDeltaKcal}kcal 반영 중`
+              : '수정 후 저장하면 자동 학습'}
+          </span>
+        </div>
+
+        {learningToast && (
+          <div className="rounded-xl bg-emerald-500/15 border border-emerald-500/35 px-3 py-2 text-[11px] text-emerald-300 flex items-start gap-1.5">
+            <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+            <span>{learningToast}</span>
+          </div>
+        )}
+
+        {/* Meal Type Selector */}
         <div className="grid grid-cols-4 gap-1.5">
           {MEAL_TYPES.map((mt) => (
             <button
@@ -454,7 +567,54 @@ export const DietTab: React.FC<Props> = ({
         {/* Editable Form (for both AI result & Manual entry) */}
         <form onSubmit={handleSaveMeal} className="space-y-2.5 pt-1">
           {imageThumb && (
-            <img src={imageThumb} alt="음식 미리보기" className="w-full h-32 object-cover rounded-xl border border-zinc-800" />
+            <img src={imageThumb} alt="음식 미리보기" className="w-full h-36 object-cover rounded-xl border border-zinc-800" />
+          )}
+
+          {/* Detailed Whole-Photo Detected Items List */}
+          {detectedItems.length > 0 && (
+            <div className="rounded-xl bg-zinc-950 border border-zinc-800 p-2.5 space-y-1.5">
+              <div className="flex items-center justify-between text-[11px] text-zinc-300 font-bold">
+                <span>🔍 사진 전체 세부 인식 ({detectedItems.length}개 항목)</span>
+                <span className="text-[10px] text-zinc-500">잘못 인식된 항목은 X로 제외</span>
+              </div>
+              {detectedItems.map((it, idx) => (
+                <div
+                  key={`${it.name}-${idx}`}
+                  className="flex items-center justify-between text-[11px] bg-zinc-900 rounded-lg px-2.5 py-1.5"
+                >
+                  <div className="min-w-0 pr-2">
+                    <span className="font-semibold text-zinc-100">{it.name}</span>
+                    <span className="text-zinc-400 ml-1">({it.portion})</span>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="text-zinc-300 font-medium">{it.calories}kcal</span>
+                    <button
+                      type="button"
+                      onClick={() => removeDetectedItem(idx)}
+                      className="text-zinc-500 hover:text-red-400"
+                      aria-label="항목 제외"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+
+              {/* Quick Portion Multiplier */}
+              <div className="flex items-center gap-1 pt-1">
+                <span className="text-[10px] text-zinc-400 mr-1">먹은 양 보정:</span>
+                {[0.5, 0.75, 1, 1.25, 1.5].map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => applyPortionMultiplier(m)}
+                    className="flex-1 py-1 rounded-md bg-zinc-900 border border-zinc-800 text-[10px] text-zinc-300 hover:border-zinc-600"
+                  >
+                    {m === 1 ? '100%' : `${Math.round(m * 100)}%`}
+                  </button>
+                ))}
+              </div>
+            </div>
           )}
 
           {aiComment && (
@@ -467,7 +627,7 @@ export const DietTab: React.FC<Props> = ({
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder={mealType === 'snack' ? '간식명 (예: 프로틴바, 바나나, 아몬드)' : '음식명 (예: 닭가슴살 현미 도시락)'}
+            placeholder={mealType === 'snack' ? '간식명 (예: 프로틴바, 바나나, 아몬드)' : '음식명 (수정 후 저장 시 AI 자동 학습)'}
             className="w-full rounded-xl bg-zinc-950 border border-zinc-800 px-3 py-2 text-xs"
           />
 
@@ -535,7 +695,7 @@ export const DietTab: React.FC<Props> = ({
                   : 'bg-rose-500 hover:bg-rose-400 text-white'
               }`}
             >
-              <Plus className="w-4 h-4" /> {selectedDate} {MEAL_TYPES.find((m) => m.id === mealType)?.label} 저장
+              <Plus className="w-4 h-4" /> {aiBaseline ? '최종 확정 저장 & AI 학습' : `${selectedDate} ${MEAL_TYPES.find((m) => m.id === mealType)?.label} 저장`}
             </button>
           </div>
         </form>

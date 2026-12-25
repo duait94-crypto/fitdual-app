@@ -49,6 +49,7 @@ interface Props {
   onOpenGuide: (exerciseId: CoreExerciseId) => void;
   onUpdateHealth: (data: HealthSyncData) => void;
   onUpdateFasting: (fasting: FastingState) => void;
+  onOpenSupplementManager: () => void;
 }
 
 export const HomeTab: React.FC<Props> = ({
@@ -65,6 +66,7 @@ export const HomeTab: React.FC<Props> = ({
   onOpenGuide,
   onUpdateHealth,
   onUpdateFasting,
+  onOpenSupplementManager,
 }) => {
   const theme = getModeTheme(profile.mode);
   const mealsSum = sumDailyMeals(todayLog);
@@ -408,12 +410,21 @@ export const HomeTab: React.FC<Props> = ({
 
         <div className="rounded-2xl bg-zinc-900 border border-zinc-800 p-3.5">
           <div className="flex items-center justify-between mb-2">
-            <div className={`flex items-center gap-1.5 text-xs font-semibold ${theme.accentText}`}>
-              <Pill className="w-4 h-4" /> 영양제
+            <div className={`flex items-center gap-1 text-xs font-semibold ${theme.accentText}`}>
+              <Pill className="w-3.5 h-3.5" /> 영양제·약
             </div>
-            <span className="text-[11px] text-zinc-500">
-              {todayLog.supplements.filter((s) => s.taken).length}/{todayLog.supplements.length}
-            </span>
+            <div className="flex items-center gap-1.5">
+              <span className="text-[10px] text-zinc-500">
+                {todayLog.supplements.filter((s) => s.taken).length}/{todayLog.supplements.length}
+              </span>
+              <button
+                type="button"
+                onClick={onOpenSupplementManager}
+                className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300 hover:text-white font-semibold"
+              >
+                관리
+              </button>
+            </div>
           </div>
           <div className="space-y-1.5">
             {todayLog.supplements.map((s) => (
