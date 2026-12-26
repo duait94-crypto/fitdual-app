@@ -135,6 +135,15 @@ export interface AppSettings {
   soundEnabled: boolean;
 }
 
+export interface CustomExerciseTarget {
+  sets: number;
+  reps: number;
+  fmReps?: number;
+  assistReps?: number;
+}
+
+export type CustomStageTargets = Partial<Record<RoutineStage, Partial<Record<CoreExerciseId, CustomExerciseTarget>>>>;
+
 export interface AppState {
   profile: UserProfile;
   logs: Record<string, DailyLog>;
@@ -143,6 +152,7 @@ export interface AppState {
   fasting?: FastingState;
   supplementTemplates?: SupplementTemplate[];
   aiLearning?: AiLearningEntry[];
+  customStageTargets?: CustomStageTargets;
 }
 
 export interface NutritionTargets {

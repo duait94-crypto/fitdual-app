@@ -19,6 +19,7 @@ import {
   AppSettings,
   AppState,
   CoreExerciseId,
+  CustomExerciseTarget,
   DailyLog,
   FastingState,
   FavoriteMeal,
@@ -32,7 +33,7 @@ import {
   UserProfile,
   WorkoutEntry,
 } from './types';
-import { CORE_EXERCISES } from './data/exercises';
+import { CORE_EXERCISES, getEffectiveStageTarget } from './data/exercises';
 import {
   calculateNutritionTargets,
   createEmptyDailyLog,
@@ -85,6 +86,7 @@ export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<TabId>('home');
   const [dietDate, setDietDate] = useState<string>(() => formatDateKey(new Date()));
   const [guideExerciseId, setGuideExerciseId] = useState<CoreExerciseId>('squat');
+  const [guideReturnTab, setGuideReturnTab] = useState<TabId | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [showAccount, setShowAccount] = useState(false);
   const [showSupplements, setShowSupplements] = useState(false);
@@ -340,6 +342,64 @@ export const App: React.FC = () => {
     }));
   };
 
+  // Android Hardware Back Button handler (close modals or return from Guide to Home)
+  useEffect(() => {
+    const backListener = CapApp.addListener('backButton', () => {
+      if (updateRelease) {
+        setUpdateRelease(null);
+      } else if (showSupplements) {
+        setShowSupplements(false);
+      } else if (showAuth) {
+        setShowAuth(false);
+      } else if (showAccount) {
+        setShowAccount(false);
+      } else if (showSettings) {
+        setShowSettings(false);
+      } else if (activeTab === 'guide' && guideReturnTab) {
+        setActiveTab(guideReturnTab);
+        setGuideReturnTab(null);
+      } else if (activeTab !== 'home') {
+        setActiveTab('home');
+      } else {
+        CapApp.exitApp();
+      }
+    });
+    return () => {
+      backListener.then((h) => h.remove()).catch(() => {});
+    };
+  }, [activeTab, guideReturnTab, showSettings, showAccount, showAuth, showSupplements, updateRelease]);
+
+  const handleUpdateCustomTarget = (
+    stage: RoutineStage,
+    exerciseId: CoreExerciseId,
+    target: CustomExerciseTarget
+  ) => {
+    setState((prev) => ({
+      ...prev,
+      customStageTargets: {
+        ...(prev.customStageTargets ?? {}),
+        [stage]: {
+          ...(prev.customStageTargets?.[stage] ?? {}),
+          [exerciseId]: target,
+        },
+      },
+    }));
+  };
+
+  const handleResetCustomTarget = (stage: RoutineStage, exerciseId: CoreExerciseId) => {
+    setState((prev) => {
+      const stageObj = { ...(prev.customStageTargets?.[stage] ?? {}) };
+      delete stageObj[exerciseId];
+      return {
+        ...prev,
+        customStageTargets: {
+          ...(prev.customStageTargets ?? {}),
+          [stage]: stageObj,
+        },
+      };
+    });
+  };
+
   const handleCompleteStageAll = (dateKey: string) => {
     const stage = state.profile.stage;
     mutateLog(dateKey, (log) => {
@@ -347,15 +407,15 @@ export const App: React.FC = () => {
       const additions: WorkoutEntry[] = [];
       for (const ex of CORE_EXERCISES) {
         if (existingIds.has(ex.id)) continue;
-        const st = ex.stages[stage];
+        const eff = getEffectiveStageTarget(ex.id, stage, state.customStageTargets);
         additions.push({
           id: `w-${Date.now()}-${ex.id}`,
           exerciseId: ex.id,
-          sets: st.sets,
-          reps: st.reps,
-          fmReps: st.fmReps,
-          assistReps: st.assistReps,
-          estimatedBurnKcal: estimateWorkoutBurn(ex.id, st.sets, st.reps),
+          sets: eff.sets,
+          reps: eff.reps,
+          fmReps: eff.fmReps,
+          assistReps: eff.assistReps,
+          estimatedBurnKcal: estimateWorkoutBurn(ex.id, eff.sets, eff.reps),
           timestamp: new Date().toISOString(),
         });
       }
@@ -543,9 +603,12 @@ export const App: React.FC = () => {
             targets={targets}
             soundEnabled={state.settings.soundEnabled}
             fasting={fastingState}
+            customStageTargets={state.customStageTargets}
             onChangeStage={(stage: RoutineStage) =>
               setState((prev) => ({ ...prev, profile: { ...prev.profile, stage } }))
             }
+            onUpdateCustomTarget={handleUpdateCustomTarget}
+            onResetCustomTarget={handleResetCustomTarget}
             onUpdateWater={(delta) =>
               mutateLog(todayKey, (log) => ({ ...log, waterMl: Math.max(0, log.waterMl + delta) }))
             }
@@ -559,6 +622,7 @@ export const App: React.FC = () => {
             onCompleteStageAll={() => handleCompleteStageAll(todayKey)}
             onOpenGuide={(exId) => {
               setGuideExerciseId(exId);
+              setGuideReturnTab('home');
               setActiveTab('guide');
             }}
             onUpdateHealth={handleUpdateHealth}
@@ -572,6 +636,7 @@ export const App: React.FC = () => {
             profile={state.profile}
             logs={state.logs}
             favorites={state.favorites}
+            customStageTargets={state.customStageTargets}
             onAddWorkout={handleAddWorkout}
             onDeleteWorkout={handleDeleteWorkout}
             onAddMeal={handleAddMeal}
@@ -617,6 +682,12 @@ export const App: React.FC = () => {
           <GuideTab
             profile={state.profile}
             selectedId={guideExerciseId}
+            customStageTargets={state.customStageTargets}
+            canGoBack={guideReturnTab !== null}
+            onBack={() => {
+              setActiveTab(guideReturnTab ?? 'home');
+              setGuideReturnTab(null);
+            }}
             onSelect={setGuideExerciseId}
           />
         )}
@@ -630,7 +701,10 @@ export const App: React.FC = () => {
             return (
               <button
                 key={item.id}
-                onClick={() => setActiveTab(item.id)}
+                onClick={() => {
+                  if (item.id === 'guide') setGuideReturnTab(null);
+                  setActiveTab(item.id);
+                }}
                 className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition ${
                   active ? `${theme.accentText} ${theme.accentSoftBg}` : 'text-zinc-500 hover:text-zinc-300'
                 }`}

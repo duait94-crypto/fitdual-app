@@ -1,4 +1,4 @@
-import { CardioExerciseId, CoreExerciseId, FavoriteMeal, RoutineStage } from '../types';
+import { CardioExerciseId, CoreExerciseId, CustomExerciseTarget, CustomStageTargets, FavoriteMeal, RoutineStage } from '../types';
 
 export interface StageTarget {
   label: string;
@@ -16,6 +16,9 @@ export interface CoreExerciseDef {
   targetMuscles: string;
   unit: '회' | '초';
   kcalPerUnitPerSet: number;
+  photos: [string, string]; // [start posture, action posture]
+  youtubeId: string;
+  videoTitle: string;
   stages: Record<RoutineStage, StageTarget>;
   formCues: string[];
   commonMistakes: string[];
@@ -43,6 +46,12 @@ export const CORE_EXERCISES: CoreExerciseDef[] = [
     targetMuscles: '대퇴사두근 · 둔근 · 코어',
     unit: '회',
     kcalPerUnitPerSet: 0.45,
+    photos: [
+      'https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/Bodyweight_Squat/0.jpg',
+      'https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/Bodyweight_Squat/1.jpg',
+    ],
+    youtubeId: 'Bs5kzRPvYxs',
+    videoTitle: '무릎 안 아픈 스쿼트 핵심 자세',
     stages: {
       1: { label: '20회 × 3세트', sets: 3, reps: 20, unit: '회' },
       2: { label: '25회 × 3세트', sets: 3, reps: 25, unit: '회' },
@@ -68,6 +77,12 @@ export const CORE_EXERCISES: CoreExerciseDef[] = [
     targetMuscles: '대흉근 · 전면 삼각근 · 삼두근',
     unit: '회',
     kcalPerUnitPerSet: 0.55,
+    photos: [
+      'https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/Pushups/0.jpg',
+      'https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/Pushups/1.jpg',
+    ],
+    youtubeId: '3JBkblPD5uA',
+    videoTitle: '딱 1분 가장 완벽한 푸쉬업 자세',
     stages: {
       1: { label: '12회 (FM 6~8 + 보조) × 3세트', sets: 3, reps: 12, fmReps: 7, assistReps: 5, unit: '회' },
       2: { label: '16회 (FM 10~12 + 보조) × 3세트', sets: 3, reps: 16, fmReps: 11, assistReps: 5, unit: '회' },
@@ -93,6 +108,12 @@ export const CORE_EXERCISES: CoreExerciseDef[] = [
     targetMuscles: '광배근 · 승모근 · 척추기립근',
     unit: '회',
     kcalPerUnitPerSet: 0.35,
+    photos: [
+      'https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/Superman/0.jpg',
+      'https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/Superman/1.jpg',
+    ],
+    youtubeId: 'Lj6wCmKLIQA',
+    videoTitle: '척추기립근·등 강화 슈퍼맨 자세',
     stages: {
       1: { label: '10~12회 × 3세트', sets: 3, reps: 12, unit: '회' },
       2: { label: '15회 × 3세트', sets: 3, reps: 15, unit: '회' },
@@ -117,6 +138,12 @@ export const CORE_EXERCISES: CoreExerciseDef[] = [
     targetMuscles: '하복부 · 장요근 · 코어',
     unit: '회',
     kcalPerUnitPerSet: 0.4,
+    photos: [
+      'https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/Flat_Bench_Lying_Leg_Raise/0.jpg',
+      'https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/Flat_Bench_Lying_Leg_Raise/1.jpg',
+    ],
+    youtubeId: 'tObWHCnLkKg',
+    videoTitle: '허리 안 아픈 레그레이즈 정확한 자세',
     stages: {
       1: { label: '12~15회 × 3세트', sets: 3, reps: 15, unit: '회' },
       2: { label: '20회 × 3세트', sets: 3, reps: 20, unit: '회' },
@@ -141,6 +168,12 @@ export const CORE_EXERCISES: CoreExerciseDef[] = [
     targetMuscles: '복직근 · 복사근 · 어깨 안정근',
     unit: '회',
     kcalPerUnitPerSet: 0.42,
+    photos: [
+      'https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/Mountain_Climbers/0.jpg',
+      'https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/Mountain_Climbers/1.jpg',
+    ],
+    youtubeId: 'qp4UQ9luOvs',
+    videoTitle: '마운틴 클라이머 정확한 자세 및 주의사항',
     stages: {
       1: { label: '20회 × 3세트', sets: 3, reps: 20, unit: '회' },
       2: { label: '30회 × 3세트', sets: 3, reps: 30, unit: '회' },
@@ -165,6 +198,12 @@ export const CORE_EXERCISES: CoreExerciseDef[] = [
     targetMuscles: '전신 코어 · 복횡근 · 둔근',
     unit: '초',
     kcalPerUnitPerSet: 0.14,
+    photos: [
+      'https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/Plank/0.jpg',
+      'https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/Plank/1.jpg',
+    ],
+    youtubeId: 'mUDVAgXyqZg',
+    videoTitle: '허리 통증 없는 플랭크 제대로 하는 법',
     stages: {
       1: { label: '30~40초 × 3세트', sets: 3, reps: 35, unit: '초' },
       2: { label: '50초 × 3세트', sets: 3, reps: 50, unit: '초' },
@@ -257,4 +296,32 @@ export function getExerciseName(id: string): string {
 
 export function isCardioExercise(id: string): boolean {
   return CARDIO_EXERCISES.some((e) => e.id === id);
+}
+
+export function getEffectiveStageTarget(
+  exerciseId: CoreExerciseId,
+  stage: RoutineStage,
+  customStageTargets?: CustomStageTargets
+): StageTarget & { isCustom: boolean } {
+  const def = CORE_EXERCISES.find((e) => e.id === exerciseId)!;
+  const base = def.stages[stage];
+  const custom: CustomExerciseTarget | undefined = customStageTargets?.[stage]?.[exerciseId];
+  if (!custom) {
+    return { ...base, isCustom: false };
+  }
+
+  const label =
+    exerciseId === 'pushup' && custom.fmReps !== undefined
+      ? `${custom.reps}회 (FM ${custom.fmReps} + 보조 ${custom.assistReps ?? 0}) × ${custom.sets}세트`
+      : `${custom.reps}${base.unit} × ${custom.sets}세트`;
+
+  return {
+    ...base,
+    sets: custom.sets,
+    reps: custom.reps,
+    fmReps: custom.fmReps,
+    assistReps: custom.assistReps,
+    label,
+    isCustom: true,
+  };
 }
