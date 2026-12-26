@@ -18,6 +18,7 @@ import {
   Clock,
   SlidersHorizontal,
   Pencil,
+  Video,
 } from 'lucide-react';
 import {
   CardioExerciseId,
@@ -56,6 +57,7 @@ interface Props {
   onUpdateHealth: (data: HealthSyncData) => void;
   onUpdateFasting: (fasting: FastingState) => void;
   onOpenSupplementManager: () => void;
+  onOpenAiCoach: () => void;
 }
 
 export const HomeTab: React.FC<Props> = ({
@@ -76,6 +78,7 @@ export const HomeTab: React.FC<Props> = ({
   onUpdateHealth,
   onUpdateFasting,
   onOpenSupplementManager,
+  onOpenAiCoach,
 }) => {
   const theme = getModeTheme(profile.mode);
   const mealsSum = sumDailyMeals(todayLog);
@@ -342,6 +345,28 @@ export const HomeTab: React.FC<Props> = ({
 
       {/* 2. Bodyweight Routine with Custom Reps/Seconds/Sets (TOP PRIORITY) */}
       <div className={`rounded-3xl bg-zinc-900 border p-4 ${theme.accentBorder}`}>
+        {/* AI Camera 1:1 Fitness Manager Banner CTA */}
+        <button
+          type="button"
+          onClick={onOpenAiCoach}
+          className={`w-full mb-3.5 py-3 px-3.5 rounded-2xl flex items-center justify-between shadow-lg transition active:scale-[0.99] ${
+            profile.mode === 'bulk'
+              ? 'bg-gradient-to-r from-emerald-500 to-sky-500 text-zinc-950'
+              : 'bg-gradient-to-r from-rose-500 to-purple-500 text-white'
+          }`}
+        >
+          <div className="flex items-center gap-2.5 text-left">
+            <div className="w-9 h-9 rounded-xl bg-black/20 flex items-center justify-center shrink-0">
+              <Video className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="text-xs font-extrabold leading-tight">AI 카메라 1:1 운동 파트너</div>
+              <div className="text-[10px] opacity-90 mt-0.5">실시간 자세 인식 · 자동 카운트 · 한국어 음성 코칭</div>
+            </div>
+          </div>
+          <span className="text-xs font-extrabold px-2.5 py-1 rounded-xl bg-black/20 shrink-0">시작 →</span>
+        </button>
+
         <div className="flex items-center justify-between mb-2">
           <div>
             <h2 className="text-sm font-bold text-zinc-100">오늘의 맨몸운동 루틴 (월·수·금)</h2>

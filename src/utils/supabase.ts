@@ -313,6 +313,7 @@ export function mergeGuestAndCloudState(guest: AppState, cloud: AppState): AppSt
         : guest.supplementTemplates,
     aiLearning: [...cloudLearn, ...guestLearn.filter((l) => !learnIds.has(l.id))].slice(0, 50),
     customStageTargets: cloud.customStageTargets ?? guest.customStageTargets,
+    coachRoutine: cloud.coachRoutine ?? guest.coachRoutine,
   };
 }
 

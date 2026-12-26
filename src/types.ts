@@ -144,6 +144,14 @@ export interface CustomExerciseTarget {
 
 export type CustomStageTargets = Partial<Record<RoutineStage, Partial<Record<CoreExerciseId, CustomExerciseTarget>>>>;
 
+export interface CoachRoutineItem {
+  id: string;
+  exerciseId: CoreExerciseId;
+  target: number; // reps or seconds (for plank)
+  sets: number;
+  restSeconds: number;
+}
+
 export interface AppState {
   profile: UserProfile;
   logs: Record<string, DailyLog>;
@@ -153,6 +161,7 @@ export interface AppState {
   supplementTemplates?: SupplementTemplate[];
   aiLearning?: AiLearningEntry[];
   customStageTargets?: CustomStageTargets;
+  coachRoutine?: CoachRoutineItem[];
 }
 
 export interface NutritionTargets {

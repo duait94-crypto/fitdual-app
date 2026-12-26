@@ -18,6 +18,7 @@ import {
   AiLearningEntry,
   AppSettings,
   AppState,
+  CoachRoutineItem,
   CoreExerciseId,
   CustomExerciseTarget,
   DailyLog,
@@ -55,6 +56,7 @@ import { GuideTab } from './components/GuideTab';
 import { SettingsModal } from './components/SettingsModal';
 import { AccountModal } from './components/AccountModal';
 import { SupplementModal } from './components/SupplementModal';
+import { AiCoachModal } from './components/AiCoachModal';
 import { UpdateModal } from './components/UpdateModal';
 import { AuthModal } from './components/AuthModal';
 import {
@@ -90,6 +92,7 @@ export const App: React.FC = () => {
   const [showSettings, setShowSettings] = useState(false);
   const [showAccount, setShowAccount] = useState(false);
   const [showSupplements, setShowSupplements] = useState(false);
+  const [showAiCoach, setShowAiCoach] = useState(false);
   const [showAuth, setShowAuth] = useState(false);
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [lastCloudSync, setLastCloudSync] = useState<string | undefined>(undefined);
@@ -347,6 +350,8 @@ export const App: React.FC = () => {
     const backListener = CapApp.addListener('backButton', () => {
       if (updateRelease) {
         setUpdateRelease(null);
+      } else if (showAiCoach) {
+        setShowAiCoach(false);
       } else if (showSupplements) {
         setShowSupplements(false);
       } else if (showAuth) {
@@ -367,7 +372,7 @@ export const App: React.FC = () => {
     return () => {
       backListener.then((h) => h.remove()).catch(() => {});
     };
-  }, [activeTab, guideReturnTab, showSettings, showAccount, showAuth, showSupplements, updateRelease]);
+  }, [activeTab, guideReturnTab, showSettings, showAccount, showAuth, showSupplements, showAiCoach, updateRelease]);
 
   const handleUpdateCustomTarget = (
     stage: RoutineStage,
@@ -628,6 +633,7 @@ export const App: React.FC = () => {
             onUpdateHealth={handleUpdateHealth}
             onUpdateFasting={handleUpdateFasting}
             onOpenSupplementManager={() => setShowSupplements(true)}
+            onOpenAiCoach={() => setShowAiCoach(true)}
           />
         )}
 
@@ -801,6 +807,33 @@ export const App: React.FC = () => {
           geminiApiKey={state.settings.geminiApiKey}
           onSaveTemplates={handleSaveSupplementTemplates}
           onClose={() => setShowSupplements(false)}
+        />
+      )}
+
+      {showAiCoach && (
+        <AiCoachModal
+          mode={state.profile.mode}
+          stage={state.profile.stage}
+          customStageTargets={state.customStageTargets}
+          savedRoutine={state.coachRoutine}
+          soundEnabled={state.settings.soundEnabled}
+          onSaveRoutine={(items: CoachRoutineItem[]) =>
+            setState((prev) => ({ ...prev, coachRoutine: items }))
+          }
+          onCompleteSession={(entries) => {
+            mutateLog(todayKey, (log) => ({
+              ...log,
+              workouts: [
+                ...log.workouts,
+                ...entries.map((e, idx) => ({
+                  ...e,
+                  id: `w-ai-${Date.now()}-${idx}`,
+                  timestamp: new Date().toISOString(),
+                })),
+              ],
+            }));
+          }}
+          onClose={() => setShowAiCoach(false)}
         />
       )}
 
