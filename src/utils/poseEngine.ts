@@ -351,44 +351,104 @@ export function drawSkeletonOverlay(
   height: number,
   accentColor: string,
   postureOk: boolean,
-  mirrored: boolean
+  mirrored: boolean,
+  exerciseId?: CoreExerciseId,
+  angle?: number
 ) {
   ctx.clearRect(0, 0, width, height);
-  ctx.save();
-  if (mirrored) {
-    ctx.translate(width, 0);
-    ctx.scale(-1, 1);
+
+  // Collect visible body points to compute a clean camera viewfinder focus box (no spooky stick-figure skeleton!)
+  const bodyIndices = [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28];
+  let minX = 1;
+  let maxX = 0;
+  let minY = 1;
+  let maxY = 0;
+  let visibleCount = 0;
+
+  for (const idx of bodyIndices) {
+    const pt = lm[idx];
+    if (!pt || (pt.visibility ?? 0) < 0.35) continue;
+    const x = mirrored ? 1 - pt.x : pt.x;
+    const y = pt.y;
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+    visibleCount++;
   }
 
-  const lineColor = postureOk ? accentColor : '#f97316';
+  if (visibleCount < 3) return;
+
+  const color = postureOk ? accentColor : '#f59e0b';
+  const padX = width * 0.06;
+  const padY = height * 0.06;
+  const left = Math.max(12, minX * width - padX);
+  const right = Math.min(width - 12, maxX * width + padX);
+  const top = Math.max(12, minY * height - padY);
+  const bottom = Math.min(height - 12, maxY * height + padY);
+  const cornerLen = Math.min(34, (right - left) * 0.22, (bottom - top) * 0.22);
+
+  // 1. Sleek 4-corner camera viewfinder focus brackets (sports HUD style)
+  ctx.save();
+  ctx.strokeStyle = color;
   ctx.lineWidth = 3.5;
   ctx.lineCap = 'round';
-  ctx.strokeStyle = lineColor;
-  ctx.globalAlpha = 0.82;
+  ctx.lineJoin = 'round';
+  ctx.globalAlpha = 0.85;
 
-  for (const [aIdx, bIdx] of POSE_CONNECTIONS) {
-    const a = lm[aIdx];
-    const b = lm[bIdx];
-    if (!a || !b) continue;
-    if ((a.visibility ?? 0) < 0.35 || (b.visibility ?? 0) < 0.35) continue;
-
+  const drawCorner = (cx: number, cy: number, dx: number, dy: number) => {
     ctx.beginPath();
-    ctx.moveTo(a.x * width, a.y * height);
-    ctx.lineTo(b.x * width, b.y * height);
+    ctx.moveTo(cx + dx * cornerLen, cy);
+    ctx.lineTo(cx, cy);
+    ctx.lineTo(cx, cy + dy * cornerLen);
     ctx.stroke();
+  };
+
+  drawCorner(left, top, 1, 1);
+  drawCorner(right, top, -1, 1);
+  drawCorner(left, bottom, 1, -1);
+  drawCorner(right, bottom, -1, -1);
+
+  // 2. Subtle single-target circular angle ring on the active exercise joint
+  let focusIdx: number | null = null;
+  if (exerciseId === 'squat') {
+    focusIdx = (lm[LM.LEFT_KNEE]?.visibility ?? 0) >= (lm[LM.RIGHT_KNEE]?.visibility ?? 0) ? LM.LEFT_KNEE : LM.RIGHT_KNEE;
+  } else if (exerciseId === 'pushup' || exerciseId === 'superman_pull') {
+    focusIdx = (lm[LM.LEFT_ELBOW]?.visibility ?? 0) >= (lm[LM.RIGHT_ELBOW]?.visibility ?? 0) ? LM.LEFT_ELBOW : LM.RIGHT_ELBOW;
+  } else if (exerciseId === 'plank' || exerciseId === 'leg_raise' || exerciseId === 'mountain_climber') {
+    focusIdx = (lm[LM.LEFT_HIP]?.visibility ?? 0) >= (lm[LM.RIGHT_HIP]?.visibility ?? 0) ? LM.LEFT_HIP : LM.RIGHT_HIP;
   }
 
-  ctx.globalAlpha = 0.95;
-  for (let i = 11; i <= 28; i++) {
-    const pt = lm[i];
-    if (!pt || (pt.visibility ?? 0) < 0.35) continue;
+  if (focusIdx !== null && lm[focusIdx] && (lm[focusIdx].visibility ?? 0) >= 0.4) {
+    const pt = lm[focusIdx];
+    const px = (mirrored ? 1 - pt.x : pt.x) * width;
+    const py = pt.y * height;
+
+    // Outer translucent pulse ring
     ctx.beginPath();
-    ctx.arc(pt.x * width, pt.y * height, 5, 0, Math.PI * 2);
-    ctx.fillStyle = '#ffffff';
+    ctx.arc(px, py, 20, 0, Math.PI * 2);
+    ctx.fillStyle = color;
+    ctx.globalAlpha = 0.18;
     ctx.fill();
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = lineColor;
+
+    // Progress arc representing joint angle (0..180 deg)
+    const ratio = Math.max(0.08, Math.min(1, (angle ?? 180) / 180));
+    ctx.beginPath();
+    ctx.arc(px, py, 20, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ratio);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 3.5;
+    ctx.globalAlpha = 0.92;
     ctx.stroke();
+
+    // Clean degree label inside ring
+    if (typeof angle === 'number') {
+      ctx.globalAlpha = 0.95;
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`${angle}°`, px, py);
+    }
   }
 
   ctx.restore();

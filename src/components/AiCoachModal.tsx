@@ -528,8 +528,9 @@ export const AiCoachModal: React.FC<Props> = ({
         }
       }
 
-      // Draw skeleton overlay
+      // Draw clean fitness focus HUD overlay (corner brackets + active joint angle ring)
       if (showSkeletonRef.current) {
+        const activeExId = routineRef.current[exIdxRef.current]?.exerciseId;
         drawSkeletonOverlay(
           ctx,
           landmarks,
@@ -537,7 +538,9 @@ export const AiCoachModal: React.FC<Props> = ({
           canvas.height,
           theme.chartPrimary,
           repStateRef.current.postureOk,
-          facingRef.current === 'user'
+          facingRef.current === 'user',
+          activePhase === 'exercising' ? activeExId : undefined,
+          activePhase === 'exercising' ? repStateRef.current.angle : undefined
         );
       } else {
         ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -886,19 +889,25 @@ export const AiCoachModal: React.FC<Props> = ({
         />
         <canvas ref={canvasRef} className="absolute inset-0 w-full h-full object-cover pointer-events-none" />
 
-        {/* Positioning Guide Frame */}
+        {/* Positioning Guide Viewfinder */}
         {phase === 'positioning' && (
-          <div className="absolute inset-6 sm:inset-10 border-2 border-dashed border-emerald-400/70 rounded-3xl pointer-events-none flex flex-col items-center justify-between p-4">
-            <span className="px-3 py-1 rounded-full bg-black/70 text-emerald-300 text-xs font-bold">
-              전신이 점선 안에 들어오도록 서주세요
+          <div className="absolute inset-8 sm:inset-12 pointer-events-none flex flex-col items-center justify-between p-4">
+            {/* Subtle 4-corner camera focus markers */}
+            <div className="absolute top-0 left-0 w-9 h-9 border-t-4 border-l-4 border-emerald-400/80 rounded-tl-2xl" />
+            <div className="absolute top-0 right-0 w-9 h-9 border-t-4 border-r-4 border-emerald-400/80 rounded-tr-2xl" />
+            <div className="absolute bottom-0 left-0 w-9 h-9 border-b-4 border-l-4 border-emerald-400/80 rounded-bl-2xl" />
+            <div className="absolute bottom-0 right-0 w-9 h-9 border-b-4 border-r-4 border-emerald-400/80 rounded-br-2xl" />
+
+            <span className="px-3.5 py-1.5 rounded-full bg-black/70 backdrop-blur text-emerald-300 text-xs font-bold shadow">
+              카메라 프레임 안에 전신이 들어오게 서주세요
             </span>
-            <div className="w-full max-w-xs space-y-1.5 bg-black/75 rounded-2xl p-3">
+            <div className="w-full max-w-xs space-y-1.5 bg-black/75 backdrop-blur rounded-2xl p-3 border border-zinc-800">
               <div className="flex justify-between text-xs text-zinc-200 font-semibold">
-                <span>전신 인식 안정화</span>
-                <span>{positioningPct}%</span>
+                <span>인식 안정화</span>
+                <span className="text-emerald-400">{positioningPct}%</span>
               </div>
               <div className="h-2 rounded-full bg-zinc-800 overflow-hidden">
-                <div className="h-full bg-emerald-400 transition-all duration-150" style={{ width: `${positioningPct}%` }} />
+                <div className="h-full bg-gradient-to-r from-emerald-400 to-sky-400 transition-all duration-150" style={{ width: `${positioningPct}%` }} />
               </div>
             </div>
           </div>
@@ -1094,7 +1103,7 @@ export const AiCoachModal: React.FC<Props> = ({
               className="py-2.5 rounded-xl bg-zinc-900/90 border border-zinc-700 text-zinc-100 text-[11px] font-bold flex flex-col items-center gap-0.5"
             >
               {showSkeleton ? <Eye className="w-4 h-4 text-sky-400" /> : <EyeOff className="w-4 h-4 text-zinc-500" />}
-              <span>스켈레톤</span>
+              <span>포커스 HUD</span>
             </button>
 
             <button
